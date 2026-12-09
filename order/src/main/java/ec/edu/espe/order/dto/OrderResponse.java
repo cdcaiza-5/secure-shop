@@ -21,4 +21,6 @@ public class OrderResponse {
     private final Integer version;
     private final Instant createdAt;
     private final Instant updatedAt;
+    /** false si el sello HMAC no coincide: la fila se alteró fuera de orders-service. */
+    private final boolean integrityValid;
 }

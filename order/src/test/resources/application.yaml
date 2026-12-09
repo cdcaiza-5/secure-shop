@@ -1,0 +1,11 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:orders;MODE=MySQL;DB_CLOSE_DELAY=-1
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+
+secureshop:
+  users-service-url: http://localhost:3001
+  products-service-url: http://localhost:8000
+  integrity-key: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f

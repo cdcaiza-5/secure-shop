@@ -8,6 +8,7 @@ import {
 
 import * as argon2 from 'argon2';
 import { seedAdministracion } from './seed-administracion.js';
+import { seedPedidos } from './seed-pedidos.js';
 
 import {
   DataSource,
@@ -727,6 +728,13 @@ async function seed(): Promise<void> {
     if (!admin) throw new Error('No se encontró el rol ADMIN para sembrar Administración');
     await seedAdministracion(dataSource, admin.id);
     logger.log('Módulo Administración y menús disponibles para ADMIN');
+    const ventasRoles = (['ADMIN', 'OPERADOR', 'CLIENTE'] as const).map(name => {
+      const role = roles.get(name);
+      if (!role) throw new Error(`No se encontró el rol ${name} para sembrar Ventas`);
+      return role.id;
+    });
+    await seedPedidos(dataSource, ventasRoles);
+    logger.log('Módulo Ventas (Pedidos) disponible para ADMIN, OPERADOR y CLIENTE');
 
     /*
      * ========================================================

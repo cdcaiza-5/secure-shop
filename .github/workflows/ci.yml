@@ -39,7 +39,19 @@ jobs:
           curl --fail --silent --show-error --max-time 15 http://localhost:8088/auth/login -o /dev/null
           curl --fail --silent --show-error --max-time 15 http://localhost:8088/api/v1/health
           curl --fail --silent --show-error --max-time 15 http://localhost:8088/api/v1/health/products
-          curl --fail --silent --show-error --max-time 15 'http://localhost:8088/api/v1/orders?size=1'
+          curl --fail --silent --show-error --max-time 15 http://localhost:8088/api/v1/health/orders
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 15 'http://localhost:8088/api/v1/orders?size=1')
+          test "$status" = 401 || { echo "GET /api/v1/orders sin token devolvió $status (se esperaba 401)"; exit 1; }
+
+      - name: Check that order_db rejects orders inserted directly by SQL
+        run: |
+          set +e
+          output=$(docker compose --env-file .env.example exec -T order-db sh -c \
+            'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE" -e "INSERT INTO orders (id, user_id, created_at, updated_at) VALUES (UUID_TO_BIN(UUID()), UUID_TO_BIN(UUID()), NOW(), NOW())"' 2>&1)
+          status=$?
+          set -e
+          echo "$output"
+          test "$status" -ne 0 && echo "$output" | grep -q 'sello de integridad'
 
       - name: Show service logs on failure
         if: failure()

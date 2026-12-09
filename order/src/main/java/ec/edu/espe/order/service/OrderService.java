@@ -1,22 +1,27 @@
 package ec.edu.espe.order.service;
 
-import ec.edu.espe.order.dto.*;
+import ec.edu.espe.order.dto.CreateOrderRequest;
+import ec.edu.espe.order.dto.IntegrityReport;
+import ec.edu.espe.order.dto.OrderResponse;
+import ec.edu.espe.order.dto.UpdateOrderStatusRequest;
+import ec.edu.espe.order.security.Actor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
 import java.util.UUID;
 
 public interface OrderService {
-    OrderResponse create(CreateOrderRequest request);
-    Page<OrderResponse> findAll(Pageable pageable);
-    Page<OrderResponse> findByUser(UUID userId, Pageable pageable);
-    OrderResponse findById(UUID id);
-    OrderResponse replace(UUID id, ReplaceOrderRequest request);
-    OrderResponse changeStatus(UUID id, UpdateOrderStatusRequest request);
-    OrderResponse addItem(UUID orderId, CreateOrderItemRequest request);
-    OrderResponse changeItemQuantity(UUID orderId, UUID itemId, UpdateItemQuantityRequest request);
-    OrderResponse removeItem(UUID orderId, UUID itemId);
-    void softDelete(UUID id);
-    //completar estudiantes :) x bonificación
+    OrderResponse create(Actor actor, CreateOrderRequest request);
+
+    Page<OrderResponse> findAll(Actor actor, Pageable pageable);
+
+    Page<OrderResponse> findMine(Actor actor, Pageable pageable);
+
+    OrderResponse findById(Actor actor, UUID id);
+
+    OrderResponse changeStatus(Actor actor, UUID id, UpdateOrderStatusRequest request);
+
+    void softDelete(Actor actor, UUID id);
+
+    IntegrityReport verifyIntegrity(Actor actor);
 }

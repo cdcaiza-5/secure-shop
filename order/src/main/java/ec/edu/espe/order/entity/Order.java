@@ -1,9 +1,10 @@
 package ec.edu.espe.order.entity;
 
 import jakarta.persistence.*;
-import lombok.*;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -11,46 +12,45 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * Cabecera del pedido. El esquema lo crea {@code db/init/01-schema.sql};
+ * Hibernate solo lo valida ({@code ddl-auto: validate}).
+ */
 @Entity
-@Table(name = "orders", indexes = {
-        @Index(name = "idx_order_user_id", columnList = "user_id"),
-        @Index(name = "idx_order_status", columnList = "order_status"),
-        @Index(name = "idx_order_created_at", columnList = "created_at")
-})
-@Data
+@Table(name = "orders")
 @Getter
 @Setter
 @NoArgsConstructor
-@AllArgsConstructor
 public class Order {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    @JdbcTypeCode(SqlTypes.CHAR)
-    @Column(name = "id", nullable = false, updatable = false, columnDefinition = "char(36)")
-    private UUID Id;
+    @Column(name = "id", nullable = false, updatable = false, columnDefinition = "binary(16)")
+    private UUID id;
 
-    @JdbcTypeCode(SqlTypes.CHAR)
-    @Column(name = "user_id", nullable = false, columnDefinition = "char(36)")
+    /** UUID externo: users_db.users.id (validado contra el servicio de usuarios). */
+    @Column(name = "user_id", nullable = false, updatable = false, columnDefinition = "binary(16)")
     private UUID userId;
 
     @Enumerated(EnumType.STRING)
-    @JdbcTypeCode(SqlTypes.VARCHAR)
-    @Column(name = "order_status", nullable = false, length = 20)
+    @Column(name = "status", nullable = false, length = 20)
     private OrderStatus status = OrderStatus.PENDING;
 
     @Column(name = "observations", length = 500)
     private String observations;
 
-    @Column(name = "total", nullable = false, precision = 14, scale = 2)
-    private BigDecimal total = new BigDecimal(0.00);
+    /**
+     * La base de datos lo calcula desde order_items (triggers); por eso no se
+     * inserta. El valor en memoria es el mismo cálculo hecho por el servicio.
+     */
+    @Column(name = "total", nullable = false, insertable = false, precision = 12, scale = 2)
+    private BigDecimal total = BigDecimal.ZERO.setScale(2);
 
     @Version
     @Column(name = "version", nullable = false)
     private Integer version;
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private Instant createdAt = Instant.now();
+    private Instant createdAt;
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
@@ -58,11 +58,14 @@ public class Order {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
-    @OneToMany(mappedBy = "order",
-            cascade = CascadeType.ALL,
-            orphanRemoval = true)
+    /** HMAC-SHA256 calculado por {@code OrderIntegrity}; lo verifica un trigger. */
+    @Column(name = "integrity_seal", nullable = false, length = 64, columnDefinition = "char(64)")
+    private String integritySeal;
+
+    @OneToMany(mappedBy = "order", cascade = CascadeType.PERSIST)
+    @OrderBy("productName ASC")
     @Setter(AccessLevel.NONE)
-    private List<OrderItem> items;
+    private List<OrderItem> items = new ArrayList<>();
 
     @PrePersist
     void prePersist() {
@@ -80,26 +83,7 @@ public class Order {
         if (item == null) {
             throw new IllegalArgumentException("El detalle de la orden no puede ser nulo");
         }
-        if (items == null) {
-            items = new ArrayList<>();
-        }
         items.add(item);
         item.setOrder(this);
-        touch();
     }
-
-    public void removeItem(OrderItem item) {
-        if (item == null || items == null) {
-            return;
-        }
-        if (items.remove(item)) {
-            item.setOrder(null);
-            touch();
-        }
-    }
-
-    public void touch() {
-        updatedAt = Instant.now();
-    }
-
 }
