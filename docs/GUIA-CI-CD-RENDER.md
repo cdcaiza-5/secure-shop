@@ -10,7 +10,7 @@ Los contenedores de CI se eliminan al finalizar el trabajo. Los archivos `.env` 
 
 ## 1. Preparar el entorno en Render
 
-Abre **New → Blueprint** en Render y selecciona `agcudco/secure-shop` mediante la conexión de GitHub. Usa la rama `main` y el archivo `render.yaml` de la raíz. El Blueprint declara cuatro instancias Starter y dos bases Render Postgres de pago en Oregón. Revisa el importe antes de aplicar. Productos y pedidos se ejecutan en la red privada. [Blueprints de Render](https://render.com/docs/infrastructure-as-code)
+Abre **New → Blueprint** en Render y selecciona `cdcaiza-5/secure-shop` mediante la conexión de GitHub. Usa la rama `main` y el archivo `render.yaml` de la raíz. El Blueprint declara cuatro instancias Starter y dos bases Render Postgres de pago en Oregón. Revisa el importe antes de aplicar. Productos y pedidos se ejecutan en la red privada. [Blueprints de Render](https://render.com/docs/infrastructure-as-code)
 
 Pedidos necesita una instancia MySQL accesible desde Render, una base de datos existente y un usuario con permisos sobre esa base. Usa la configuración TLS que indique el proveedor. Los volúmenes de Docker Compose de tu PC no se copian al entorno de Render.
 
@@ -44,6 +44,6 @@ git commit -m "Describe el cambio"
 git push origin main
 ```
 
-1. Abre [Actions de SecureShop](https://github.com/agcudco/secure-shop/actions) y comprueba que **Build and smoke test** termine correctamente.
+1. Abre [Actions de SecureShop](https://github.com/cdcaiza-5/secure-shop/actions) y comprueba que **Build and smoke test** termine correctamente.
 2. En Render, entra a **Events** del servicio actualizado y verifica que el despliegue quede **Live** con el mismo commit. Si el primer despliegue quedó pendiente, revisa primero las variables y la conexión con GitHub.
 3. Abre la URL pública del frontend en `/auth/login` y comprueba el cambio. Para validar la configuración de correo, regístrate con un buzón de prueba y completa el inicio de sesión con el código recibido.

@@ -21,13 +21,13 @@ const Documentation = () => {
                                 App Router
                             </a>
                             . To get started, clone the{' '}
-                            <a href="https://github.com/agcudco/secure-shop" className="font-medium hover:underline text-primary">
+                            <a href="https://github.com/cdcaiza-5/secure-shop" className="font-medium hover:underline text-primary">
                                 repository
                             </a>{' '}
                             from GitHub, enter the frontend directory and install the dependencies.
                         </p>
                         <pre className="app-code">
-                            <code>{`git clone https://github.com/agcudco/secure-shop.git\ncd secure-shop/sakai-react\nnpm ci`}</code>
+                            <code>{`git clone https://github.com/cdcaiza-5/secure-shop.git\ncd secure-shop/sakai-react\nnpm ci`}</code>
                         </pre>
 
                         <p>

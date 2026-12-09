@@ -3,7 +3,7 @@
 ## 1. Clonar el repositorio
 
 ```bash
-git clone https://github.com/agcudco/secure-shop.git
+git clone https://github.com/cdcaiza-5/secure-shop.git
 cd secure-shop/product-service
 ```
 
@@ -284,7 +284,7 @@ sin necesidad de Postman.
 En Windows/PowerShell, el proceso completo puede resumirse así:
 
 ```powershell
-git clone https://github.com/agcudco/secure-shop.git
+git clone https://github.com/cdcaiza-5/secure-shop.git
 
 cd secure-shop/product-service
 
