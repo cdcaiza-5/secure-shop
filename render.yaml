@@ -124,7 +124,14 @@ services:
       - key: SPRING_DATASOURCE_PASSWORD
         sync: false
       - key: SPRING_JPA_HIBERNATE_DDL_AUTO
-        value: update
+        value: validate
+      # El esquema y la clave se cargan con order/db/init (ver docs/GUIA-PEDIDOS.md).
+      - key: ORDER_INTEGRITY_KEY
+        sync: false
+      - key: USERS_SERVICE_URL
+        sync: false
+      - key: PRODUCTS_SERVICE_URL
+        sync: false
 
 databases:
   - name: secure-shop-users-db

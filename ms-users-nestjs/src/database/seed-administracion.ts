@@ -24,7 +24,7 @@ const menuGroups = [
   ] },
 ];
 
-function menuId(number: number) {
+export function menuId(number: number) {
   return `3d802702-d519-4af4-a246-${String(number).padStart(12, '0')}`;
 }
 

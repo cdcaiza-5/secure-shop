@@ -1,121 +1,287 @@
 package ec.edu.espe.order.service.impl;
 
+import ec.edu.espe.order.client.ProductsClient;
+import ec.edu.espe.order.client.ProductsClient.Product;
+import ec.edu.espe.order.client.UsersClient;
+import ec.edu.espe.order.client.UsersClient.UserSummary;
 import ec.edu.espe.order.dto.*;
 import ec.edu.espe.order.entity.Order;
 import ec.edu.espe.order.entity.OrderItem;
 import ec.edu.espe.order.entity.OrderStatus;
 import ec.edu.espe.order.exception.BussinessException;
+import ec.edu.espe.order.integrity.OrderIntegrity;
 import ec.edu.espe.order.repository.OrderRepository;
+import ec.edu.espe.order.security.Actor;
 import ec.edu.espe.order.service.OrderService;
-import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
-import java.util.UUID;
+import java.time.Instant;
+import java.util.*;
 
+/**
+ * Las consultas a users_db y product_db (a través de sus servicios) se hacen
+ * fuera de la transacción de order_db para no retener conexiones durante
+ * llamadas remotas.
+ */
 @Service
-@RequiredArgsConstructor
 public class OrderServiceImpl implements OrderService {
 
-    private static final BigDecimal MAX_AMOUNT = new BigDecimal("999999999999.99");
+    private static final BigDecimal MAX_AMOUNT = new BigDecimal("9999999999.99");
+    private static final int INTEGRITY_SCAN_LIMIT = 200;
+    private static final Sort NEWEST_FIRST = Sort.by(Sort.Direction.DESC, "createdAt");
+
     private final OrderRepository repository;
+    private final UsersClient usersClient;
+    private final ProductsClient productsClient;
+    private final OrderIntegrity integrity;
+    private final TransactionTemplate writeTransaction;
+    private final TransactionTemplate readTransaction;
+
+    public OrderServiceImpl(OrderRepository repository, UsersClient usersClient, ProductsClient productsClient,
+                            OrderIntegrity integrity, PlatformTransactionManager transactionManager) {
+        this.repository = repository;
+        this.usersClient = usersClient;
+        this.productsClient = productsClient;
+        this.integrity = integrity;
+        this.writeTransaction = new TransactionTemplate(transactionManager);
+        this.readTransaction = new TransactionTemplate(transactionManager);
+        this.readTransaction.setReadOnly(true);
+    }
 
     @Override
-    @Transactional
-    public OrderResponse create(CreateOrderRequest request) {
-
+    public OrderResponse create(Actor actor, CreateOrderRequest request) {
+        if (!actor.canOrder()) {
+            throw new BussinessException(HttpStatus.FORBIDDEN, "Su rol no permite crear pedidos");
+        }
         validateDistinctProducts(request.getItems());
 
+        // Consulta multibase 1: el usuario debe existir y estar activo en users_db.
+        UUID userId = resolveCustomer(actor, request.getUserId());
+
         Order order = new Order();
+        order.setId(UUID.randomUUID());
+        order.setUserId(userId);
+        order.setStatus(OrderStatus.PENDING);
+        order.setObservations(normalize(request.getObservations()));
 
-        //validar el id del usuario
-        order.setUserId(request.getUserId());
-        order.setObservations(request.getObservations());
-
-        for (CreateOrderItemRequest item : request.getItems()) {
-            OrderItem orderItem = newItem(item);
-            order.addItem(orderItem);
+        // Consulta multibase 2: cada producto debe existir y estar activo en
+        // product_db; nombre, SKU y precio se copian desde allí, nunca del cliente.
+        for (CreateOrderItemRequest input : request.getItems()) {
+            Product product = productsClient.findProduct(input.getProductId(), actor)
+                    .orElseThrow(() -> new BussinessException(HttpStatus.BAD_REQUEST,
+                            "El producto " + input.getProductId() + " no existe en product_db"));
+            if (!product.active()) {
+                throw new BussinessException(HttpStatus.CONFLICT,
+                        "El producto «" + product.name() + "» no está disponible");
+            }
+            if (product.stock() < input.getQuantity()) {
+                throw new BussinessException(HttpStatus.CONFLICT,
+                        "Stock insuficiente para «" + product.name() + "» (disponible: " + product.stock() + ")");
+            }
+            OrderItem item = new OrderItem();
+            item.setId(UUID.randomUUID());
+            item.setProductId(product.id());
+            item.setProductName(product.name());
+            item.setProductSku(product.sku());
+            item.setUnitPrice(product.price());
+            item.setQuantity(input.getQuantity());
+            item.setSubtotal(calculateLine(product.price(), input.getQuantity()));
+            order.addItem(item);
+            item.setIntegritySeal(integrity.sealItem(item));
         }
 
-        recalculate(order);
+        order.setTotal(sumItems(order));
+        order.setIntegritySeal(integrity.sealOrder(order, 0));
 
-        Order savedOrder = repository.save(order);
-
-        return toResponse(savedOrder);
+        Order saved = writeTransaction.execute(status -> repository.saveAndFlush(order));
+        return toResponse(saved);
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public Page<OrderResponse> findAll(Pageable pageable) {
-        return repository.findByDeletedAtIsNull(pageable).map(this::toResponse);
+    public Page<OrderResponse> findAll(Actor actor, Pageable pageable) {
+        requireStaff(actor);
+        return readTransaction.execute(status ->
+                repository.findByDeletedAtIsNull(newestFirst(pageable)).map(this::toResponse));
     }
 
     @Override
-    public Page<OrderResponse> findByUser(UUID userId, Pageable pageable) {
-        return null;
+    public Page<OrderResponse> findMine(Actor actor, Pageable pageable) {
+        return readTransaction.execute(status ->
+                repository.findByUserIdAndDeletedAtIsNull(actor.userId(), newestFirst(pageable)).map(this::toResponse));
     }
 
     @Override
-    public OrderResponse findById(UUID id) {
-        return null;
+    public OrderResponse findById(Actor actor, UUID id) {
+        return readTransaction.execute(status -> toResponse(requireVisibleOrder(actor, id)));
     }
 
     @Override
-    public OrderResponse replace(UUID id, ReplaceOrderRequest request) {
-        return null;
+    public OrderResponse changeStatus(Actor actor, UUID id, UpdateOrderStatusRequest request) {
+        OrderStatus next = request.getStatus();
+        return writeTransaction.execute(status -> {
+            Order order = requireVisibleOrder(actor, id);
+            if (!actor.isStaff() && !(order.getStatus() == OrderStatus.PENDING && next == OrderStatus.CANCELLED)) {
+                throw new BussinessException(HttpStatus.FORBIDDEN, "Solo puede cancelar sus pedidos pendientes");
+            }
+            requireIntact(order);
+            if (!order.getStatus().canChangeTo(next)) {
+                throw new BussinessException(HttpStatus.CONFLICT,
+                        "No se puede cambiar el pedido de " + order.getStatus() + " a " + next);
+            }
+            order.setStatus(next);
+            order.setIntegritySeal(integrity.sealOrder(order, order.getVersion() + 1));
+            return toResponse(repository.saveAndFlush(order));
+        });
     }
 
     @Override
-    public OrderResponse changeStatus(UUID id, UpdateOrderStatusRequest request) {
-        return null;
+    public void softDelete(Actor actor, UUID id) {
+        if (!actor.hasRole(Actor.ADMIN)) {
+            throw new BussinessException(HttpStatus.FORBIDDEN, "Solo ADMIN puede eliminar pedidos");
+        }
+        writeTransaction.executeWithoutResult(status -> {
+            Order order = requireOrder(id);
+            order.setDeletedAt(Instant.now());
+            order.setIntegritySeal(integrity.sealOrder(order, order.getVersion() + 1));
+            repository.saveAndFlush(order);
+        });
     }
 
+    /**
+     * Verificación multibase: contrasta cada pedido de order_db con users_db,
+     * product_db y su sello HMAC. Detecta filas alteradas incluso si alguien
+     * con privilegios de administrador desactivó los triggers.
+     */
     @Override
-    public OrderResponse addItem(UUID orderId, CreateOrderItemRequest request) {
-        return null;
+    public IntegrityReport verifyIntegrity(Actor actor) {
+        requireStaff(actor);
+        Page<OrderCheck> page = readTransaction.execute(status -> repository
+                .findByDeletedAtIsNull(PageRequest.of(0, INTEGRITY_SCAN_LIMIT, NEWEST_FIRST))
+                .map(this::toCheck));
+
+        Map<UUID, Optional<UserSummary>> users = new HashMap<>();
+        Map<UUID, Optional<Product>> products = new HashMap<>();
+        List<IntegrityReport.Finding> findings = new ArrayList<>();
+
+        for (OrderCheck check : page.getContent()) {
+            List<String> problems = new ArrayList<>();
+            if (!check.intact()) {
+                problems.add("Sello de integridad inválido: la fila se modificó fuera de orders-service");
+            }
+            if (check.items().isEmpty()) {
+                problems.add("El pedido no tiene detalle en order_items");
+            }
+            if (check.total().compareTo(check.itemsTotal()) != 0) {
+                problems.add("El total no coincide con la suma de los subtotales");
+            }
+
+            Optional<UserSummary> user = users.computeIfAbsent(check.userId(), id -> usersClient.findUser(id, actor));
+            if (user.isEmpty()) {
+                problems.add("El usuario " + check.userId() + " no existe (o fue eliminado) en users_db");
+            } else if (!user.get().active()) {
+                problems.add("El usuario " + user.get().username() + " está inactivo en users_db");
+            }
+
+            for (ItemCheck item : check.items()) {
+                Optional<Product> product = products.computeIfAbsent(item.productId(),
+                        id -> productsClient.findProduct(id, actor));
+                if (product.isEmpty()) {
+                    problems.add("El producto «" + item.sku() + "» no existe (o fue eliminado) en product_db");
+                } else if (!product.get().sku().equals(item.sku())) {
+                    problems.add("El SKU «" + item.sku() + "» no coincide con product_db («"
+                            + product.get().sku() + "»)");
+                }
+            }
+
+            if (!problems.isEmpty()) {
+                findings.add(new IntegrityReport.Finding(check.id(), check.userId(), check.status(),
+                        check.total(), check.createdAt(), List.copyOf(problems)));
+            }
+        }
+
+        return new IntegrityReport(Instant.now(), page.getNumberOfElements(), findings.size(),
+                page.getTotalElements() > INTEGRITY_SCAN_LIMIT, findings);
     }
 
-    @Override
-    public OrderResponse changeItemQuantity(UUID orderId, UUID itemId, UpdateItemQuantityRequest request) {
-        return null;
+    // ------------------------------------------------------------------
+    // Funciones auxiliares
+    // ------------------------------------------------------------------
+
+    private record ItemCheck(UUID productId, String sku) {
     }
 
-    @Override
-    public OrderResponse removeItem(UUID orderId, UUID itemId) {
-        return null;
+    private record OrderCheck(UUID id, UUID userId, OrderStatus status, BigDecimal total, Instant createdAt,
+                              boolean intact, BigDecimal itemsTotal, List<ItemCheck> items) {
     }
 
-    @Override
-    public void softDelete(UUID id) {
-
+    private OrderCheck toCheck(Order order) {
+        List<ItemCheck> items = order.getItems().stream()
+                .map(item -> new ItemCheck(item.getProductId(), item.getProductSku()))
+                .toList();
+        return new OrderCheck(order.getId(), order.getUserId(), order.getStatus(), order.getTotal(),
+                order.getCreatedAt(), integrity.isIntact(order), sumItems(order), items);
     }
 
+    private UUID resolveCustomer(Actor actor, UUID requested) {
+        if (!actor.isStaff()) {
+            if (requested != null && !requested.equals(actor.userId())) {
+                throw new BussinessException(HttpStatus.FORBIDDEN, "Solo puede crear pedidos a su nombre");
+            }
+            return actor.userId();
+        }
+        if (requested == null) {
+            throw new BussinessException(HttpStatus.BAD_REQUEST, "Seleccione el usuario del pedido");
+        }
+        if (requested.equals(actor.userId())) {
+            return requested;
+        }
+        UserSummary user = usersClient.findUser(requested, actor)
+                .orElseThrow(() -> new BussinessException(HttpStatus.BAD_REQUEST,
+                        "El usuario " + requested + " no existe en users_db"));
+        if (!user.active()) {
+            throw new BussinessException(HttpStatus.CONFLICT, "El usuario " + user.username() + " está inactivo");
+        }
+        return requested;
+    }
 
-    //FUNCIONES AUXILIARES
+    private void requireStaff(Actor actor) {
+        if (!actor.isStaff()) {
+            throw new BussinessException(HttpStatus.FORBIDDEN, "Requiere rol ADMIN u OPERADOR");
+        }
+    }
+
     private Order requireOrder(UUID id) {
         return repository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new BussinessException(HttpStatus.NOT_FOUND, "Orden no encontrada"));
     }
 
-    private OrderItem requireItem(Order order, UUID itemId) {
-        return order.getItems().stream().filter(i -> itemId.equals(i.getId())).findFirst()
-                .orElseThrow(() -> new BussinessException(HttpStatus.NOT_FOUND,
-                        "El ítem no pertenece a la orden"));
+    /** Un cliente solo ve sus pedidos; para los ajenos se responde 404. */
+    private Order requireVisibleOrder(Actor actor, UUID id) {
+        Order order = requireOrder(id);
+        if (!actor.isStaff() && !order.getUserId().equals(actor.userId())) {
+            throw new BussinessException(HttpStatus.NOT_FOUND, "Orden no encontrada");
+        }
+        return order;
     }
 
-    private void requirePending(Order order) {
-        if (order.getStatus() != OrderStatus.PENDING) {
-            throw new BussinessException(HttpStatus.CONFLICT, "Solo se permiten cambios en órdenes PENDING");
+    private void requireIntact(Order order) {
+        if (!integrity.isIntact(order)) {
+            throw new BussinessException(HttpStatus.CONFLICT,
+                    "El pedido no supera la verificación de integridad y no se procesará");
         }
+    }
+
+    private Pageable newestFirst(Pageable pageable) {
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), NEWEST_FIRST);
     }
 
     private void validateDistinctProducts(List<CreateOrderItemRequest> inputs) {
@@ -128,19 +294,9 @@ public class OrderServiceImpl implements OrderService {
         }
     }
 
-    private OrderItem newItem(CreateOrderItemRequest input) {
-        OrderItem item = new OrderItem();
-        item.setProductId(input.getProductId());
-        copyInputToItem(input, item);
-        return item;
-    }
-
-    private void copyInputToItem(CreateOrderItemRequest input, OrderItem item) {
-        item.setProductName(input.getProductName());
-        item.setProductSku(input.getProductSku());
-        item.setUnitPrice(input.getUnitPrice().setScale(2, RoundingMode.UNNECESSARY));
-        item.setQuantity(input.getQuantity());
-        item.setSubtotal(calculateLine(item.getUnitPrice(), item.getQuantity()));
+    private static String normalize(String value) {
+        if (value == null || value.isBlank()) return null;
+        return value.strip();
     }
 
     private BigDecimal calculateLine(BigDecimal price, int quantity) {
@@ -149,24 +305,21 @@ public class OrderServiceImpl implements OrderService {
         return subtotal;
     }
 
-    private void recalculate(Order order) {
+    private BigDecimal sumItems(Order order) {
         BigDecimal total = order.getItems().stream()
                 .map(OrderItem::getSubtotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.UNNECESSARY);
         checkAmount(total);
-        order.setTotal(total);
-        order.touch();
+        return total;
     }
 
     private void checkAmount(BigDecimal amount) {
         if (amount.compareTo(MAX_AMOUNT) > 0) {
-            throw new BussinessException(HttpStatus.UNPROCESSABLE_ENTITY,
-                    "El monto excede el máximo permitido DECIMAL(14,2)");
+            throw new BussinessException(HttpStatus.BAD_REQUEST, "El monto excede el máximo permitido DECIMAL(12,2)");
         }
     }
 
-    //mapper
     private OrderResponse toResponse(Order order) {
         List<OrderItemResponse> items = order.getItems().stream()
                 .map(i -> OrderItemResponse.builder()
@@ -188,8 +341,8 @@ public class OrderServiceImpl implements OrderService {
                 .version(order.getVersion())
                 .createdAt(order.getCreatedAt())
                 .updatedAt(order.getUpdatedAt())
+                .integrityValid(integrity.isIntact(order))
                 .items(items)
                 .build();
     }
-
 }

@@ -8,12 +8,15 @@ services:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-order_db}
       MYSQL_USER: ${MYSQL_USER:-order_user}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Define MYSQL_PASSWORD en .env}
+      ORDER_DB_READER_PASSWORD: ${ORDER_DB_READER_PASSWORD:?Define ORDER_DB_READER_PASSWORD en .env}
+      ORDER_INTEGRITY_KEY: ${ORDER_INTEGRITY_KEY:?Define ORDER_INTEGRITY_KEY en .env}
 
     ports:
       - "127.0.0.1:${MYSQL_PORT:-3307}:3306"
 
     volumes:
       - order_mysql_data:/var/lib/mysql
+      - ./db/init:/docker-entrypoint-initdb.d:ro
 
     healthcheck:
       test:

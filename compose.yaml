@@ -36,8 +36,13 @@ services:
       MYSQL_USER: order_app
       MYSQL_PASSWORD: ${ORDER_DB_PASSWORD:?Configura ORDER_DB_PASSWORD en .env}
       MYSQL_ROOT_PASSWORD: ${ORDER_DB_ROOT_PASSWORD:?Configura ORDER_DB_ROOT_PASSWORD en .env}
+      # Solo los usa db/init/02-security.sh en la primera inicialización.
+      ORDER_DB_READER_PASSWORD: ${ORDER_DB_READER_PASSWORD:?Configura ORDER_DB_READER_PASSWORD en .env}
+      ORDER_INTEGRITY_KEY: ${ORDER_INTEGRITY_KEY:?Configura ORDER_INTEGRITY_KEY en .env}
     volumes:
       - order-data:/var/lib/mysql
+      # Esquema, triggers de integridad y cuentas con mínimo privilegio.
+      - ./order/db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=tcp -h 127.0.0.1 -u \"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -e 'SELECT 1'"]
       interval: 5s
@@ -103,12 +108,19 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://order-db:3306/order_db?allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: order_app
       SPRING_DATASOURCE_PASSWORD: ${ORDER_DB_PASSWORD:?Configura ORDER_DB_PASSWORD en .env}
-      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+      USERS_SERVICE_URL: http://users:3001
+      PRODUCTS_SERVICE_URL: http://products:8000
+      ORDER_INTEGRITY_KEY: ${ORDER_INTEGRITY_KEY:?Configura ORDER_INTEGRITY_KEY en .env}
     depends_on:
       order-db:
         condition: service_healthy
+      users:
+        condition: service_healthy
+      products:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/api/v1/orders?size=1"]
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/health"]
       interval: 15s
       timeout: 5s
       start_period: 30s

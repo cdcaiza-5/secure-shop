@@ -18,6 +18,7 @@ import { columnFilter, useAdvancedFilters } from '@/lib/advanced-filters';
 import { StatusTabs } from '@/lib/status-tabs';
 import { Tag } from 'primereact/tag';
 import { api, collection, getSession, MenuNode, RoleMenu } from '@/lib/users-api';
+import { OrdersSection } from './orders-section';
 
 type Row = UserRecord & {
     rol?: string; imagenUrl?: string;
@@ -52,6 +53,9 @@ export default function AdministrationPage() {
     if (!requested) {
         return <section className="card"><h1>{activeRole.rol}</h1><p>{activeRole.menu.items?.length ?
             'Selecciona una opción del menú lateral.' : 'Este rol no tiene opciones de menú asignadas.'}</p></section>;
+    }
+    if (requested === 'pedidos' && allowsSection(activeRole.menu, requested)) {
+        return <OrdersSection key={activeRole.rol} role={activeRole.rol} />;
     }
     if (!Object.hasOwn(sections, requested) || !allowsSection(activeRole.menu, requested)) {
         return <section className="card"><Notices severity="warn" text="La opción no está disponible para este rol." /></section>;

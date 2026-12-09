@@ -1,0 +1,45 @@
+package ec.edu.espe.order.client;
+
+import ec.edu.espe.order.exception.BussinessException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
+
+import java.time.Duration;
+
+final class ServiceClients {
+
+    private ServiceClients() {
+    }
+
+    static RestClient create(String baseUrl) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(2));
+        factory.setReadTimeout(Duration.ofSeconds(5));
+        return RestClient.builder()
+                .baseUrl(baseUrl.replaceAll("/+$", ""))
+                .requestFactory(factory)
+                .build();
+    }
+
+    static String bearer(String token) {
+        return "Bearer " + token;
+    }
+
+    /** Traduce respuestas inesperadas de un servicio dependiente. */
+    static BussinessException upstream(String service, int status) {
+        if (status == 401) {
+            return new BussinessException(HttpStatus.UNAUTHORIZED, "Token inválido o sesión expirada");
+        }
+        if (status == 403) {
+            return new BussinessException(HttpStatus.FORBIDDEN,
+                    "No posee permisos para consultar " + service);
+        }
+        return unavailable(service);
+    }
+
+    static BussinessException unavailable(String service) {
+        return new BussinessException(HttpStatus.SERVICE_UNAVAILABLE,
+                "El servicio de " + service + " no está disponible");
+    }
+}

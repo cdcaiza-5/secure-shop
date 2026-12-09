@@ -1,7 +1,9 @@
 package ec.edu.espe.order.exception;
 
-import org.springframework.web.bind.annotation.RestControllerAdvice;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +19,9 @@ import java.util.Map;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
     @ExceptionHandler(BussinessException.class)
     public ResponseEntity<ApiError> business(BussinessException exception, HttpServletRequest request) {
         return response(exception.getStatus(), exception.getMessage(), request, Map.of());
@@ -39,6 +44,15 @@ public class ApiExceptionHandler {
     public ResponseEntity<ApiError> concurrency(OptimisticLockingFailureException exception,
                                                 HttpServletRequest request) {
         return response(HttpStatus.CONFLICT, "La orden fue modificada por otra operación", request, Map.of());
+    }
+
+    /** Rechazos de constraints o triggers de order_db. El detalle queda solo en el log. */
+    @ExceptionHandler(DataAccessException.class)
+    public ResponseEntity<ApiError> database(DataAccessException exception, HttpServletRequest request) {
+        log.warn("order_db rechazó la operación en {}: {}", request.getRequestURI(),
+                exception.getMostSpecificCause().getMessage());
+        return response(HttpStatus.CONFLICT, "La base de datos rechazó la operación por una regla de integridad",
+                request, Map.of());
     }
 
     private ResponseEntity<ApiError> response(HttpStatus status, String message,
