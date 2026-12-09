@@ -150,6 +150,9 @@ public class OrderServiceImpl implements OrderService {
         }
         writeTransaction.executeWithoutResult(status -> {
             Order order = requireOrder(id);
+            // Volver a sellar un pedido alterado lo "lavaría": quedaría con un HMAC válido
+            // y desaparecería del reporte multibase. Se conserva como evidencia.
+            requireIntact(order);
             order.setDeletedAt(Instant.now());
             order.setIntegritySeal(integrity.sealOrder(order, order.getVersion() + 1));
             repository.saveAndFlush(order);

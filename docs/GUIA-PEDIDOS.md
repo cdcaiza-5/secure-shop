@@ -257,7 +257,7 @@ FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = 'order_db';
 | 15 | Replay de un sello antiguo | Volver a un estado previo con el sello anterior | `sello de integridad invalido` |
 | 16 | Auditoría | `SELECT … FROM order_audit` | `db_account = order_app@…` en las operaciones legítimas |
 | 17 | Verificación multibase | Botón **Verificación multibase** | Todos los pedidos consistentes |
-| 18 | Administrador malicioso | Como `root`: `DROP TRIGGER trg_orders_before_insert` e insertar un pedido falso | La verificación multibase informa el sello inválido, el usuario inexistente en `users_db` y el producto inexistente en `product_db`. La lista lo marca «Alterada» y `PATCH /status` responde `409` |
+| 18 | Administrador malicioso | Como `root`: `DROP TRIGGER trg_orders_before_insert` e insertar un pedido falso | La verificación multibase informa el sello inválido, el usuario inexistente en `users_db` y el producto inexistente en `product_db`. La lista lo marca «Alterada» sin acciones. `PATCH /status` y `DELETE` responden `409`, así el pedido falso no se vuelve a sellar y queda como evidencia |
 
 ## 8. Límites
 
