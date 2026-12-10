@@ -8,7 +8,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY scripts ./scripts
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
-RUN useradd --system --uid 10001 app \
+RUN sed -i 's/\r$//' ./docker-entrypoint.sh \
+    && useradd --system --uid 10001 app \
     && chmod 0555 ./docker-entrypoint.sh \
     && chmod 0555 ./scripts/healthcheck.py
 

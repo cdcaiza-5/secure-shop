@@ -1,8 +1,8 @@
 -- Verificación de la auditoría append-only de product-service.
 --
--- Ejecutar conectado a product_db con el mismo usuario de la aplicación:
+-- Ejecutar conectado a product_db con una cuenta administrativa de migración:
 --
---   psql -h 127.0.0.1 -p 5433 -U product_user -d product_db \
+--   psql -h 127.0.0.1 -p 5433 -U product_bootstrap -d product_db \
 --     -f app/db/audit_verification.sql
 --
 -- La prueba inserta una fila temporal, comprueba que UPDATE, DELETE y

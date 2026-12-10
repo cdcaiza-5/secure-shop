@@ -91,6 +91,17 @@ class Product(Base):
         nullable=False,
     )
 
+    integrity_hmac: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+    )
+
+    integrity_key_version: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="v1",
+    )
+
     fecha_creacion: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

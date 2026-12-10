@@ -27,10 +27,21 @@ Introduce los valores en el panel de Render. En las URL, reemplaza los dominios 
 | Usuarios | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Credenciales del cliente OAuth para el entorno desplegado |
 | Usuarios | `GMAIL_SENDER_EMAIL`, `GMAIL_REFRESH_TOKEN` | Correo remitente y token autorizado para enviar con Gmail |
 | Productos | `USER_SERVICE_URL` | `https://secure-shop-users.onrender.com`, sin el sufijo `/api/v1` |
+| Productos | `PRODUCT_INTEGRITY_KEY` | Secreto base64 generado con `openssl rand -base64 32`; nunca se guarda en la base de datos |
 | Pedidos | `SPRING_DATASOURCE_URL` | Por ejemplo, `jdbc:mysql://HOST:3306/order_db?sslMode=VERIFY_IDENTITY`, según el proveedor |
 | Pedidos | `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | Usuario y contraseña de MySQL |
 
 Agrega la misma URL de callback a los URI de redirección autorizados del cliente en Google Cloud. El token de Gmail debe corresponder a la cuenta remitente y al cliente OAuth configurado. El Blueprint activa MFA por correo, genera `JWT_SECRET` y conecta los servicios a sus bases PostgreSQL. El primer despliegue de usuarios crea el rol `CLIENTE` para habilitar el registro.
+
+Antes de desplegar esta versión de Product Service, ejecuta una vez
+`python -m app.db.bootstrap` como una tarea de migración separada contra la
+base de productos. Usa credenciales administrativas temporales para crear
+`product_bootstrap` y reducir la cuenta runtime; no agregues la contraseña de
+bootstrap al entorno persistente del servicio web. Para una base heredada con
+productos sin firma, revisa primero sus datos y habilita
+`PRODUCT_HMAC_TRUST_EXISTING=true` solo durante esa ejecución. El proceso
+preserva los valores existentes y falla si encuentra una firma inválida.
+Después configura el servicio web con `product_app` y `PRODUCT_INTEGRITY_KEY`.
 
 Si corriges `NEXT_PUBLIC_USERS_API_URL` tras el primer despliegue, selecciona **Save, rebuild, and deploy** para reconstruir el frontend con la URL corregida. [Variables de Docker en Render](https://render.com/docs/docker#environment-variable-translation)
 

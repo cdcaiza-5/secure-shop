@@ -1,49 +1,32 @@
 from datetime import datetime, timezone
-from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.audit import (
-    AUDIT_ACTION_CREATE,
-    AUDIT_ACTION_DELETE,
-    AUDIT_ACTION_UPDATE,
-    build_product_audit_log,
-    product_audit_snapshot,
-)
 from app.models.product import Product
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.product import ProductCreate, ProductUpdate
+from app.security.product_integrity import ensure_product_integrity, sign_product
 
 
 def _commit_product_change(
     db: Session,
     *,
     actor: AuthenticatedUser,
-    action: str,
     db_obj: Product,
-    before_data: dict[str, Any] | None,
 ) -> Product:
     try:
+        db.execute(
+            text(
+                "SELECT set_config('app.actor_user_id', :actor_id, true), "
+                "set_config('app.actor_username', :actor_username, true)"
+            ),
+            {"actor_id": str(actor.userId), "actor_username": actor.username[:50]},
+        )
         db.add(db_obj)
         db.flush()
         db.refresh(db_obj)
-
-        after_data = product_audit_snapshot(
-            db_obj,
-        )
-
-        db.add(
-            build_product_audit_log(
-                actor=actor,
-                action=action,
-                product_id=db_obj.id,
-                before_data=before_data,
-                after_data=after_data,
-            )
-        )
-
         db.commit()
         db.refresh(db_obj)
 
@@ -60,13 +43,13 @@ def create_product(
     actor: AuthenticatedUser,
 ) -> Product:
     db_obj = Product(**obj_in.model_dump())
+    db_obj.id = db_obj.id or uuid4()
+    sign_product(db_obj)
 
     return _commit_product_change(
         db,
         actor=actor,
-        action=AUDIT_ACTION_CREATE,
         db_obj=db_obj,
-        before_data=None,
     )
 
 
@@ -78,7 +61,10 @@ def get_product(
         Product.id == product_id,
         Product.fecha_eliminacion.is_(None),
     )
-    return db.scalar(stmt)
+    product = db.scalar(stmt)
+    if product is not None:
+        ensure_product_integrity(product)
+    return product
 
 
 def get_products(
@@ -93,7 +79,10 @@ def get_products(
         .limit(limit)
         .order_by(Product.nombre.asc())
     )
-    return db.scalars(stmt).all()
+    products = db.scalars(stmt).all()
+    for product in products:
+        ensure_product_integrity(product)
+    return products
 
 
 def update_product(
@@ -102,21 +91,18 @@ def update_product(
     obj_in: ProductUpdate,
     actor: AuthenticatedUser,
 ) -> Product:
-    before_data = product_audit_snapshot(
-        db_obj,
-    )
-
+    ensure_product_integrity(db_obj)
     update_data = obj_in.model_dump(exclude_unset=True)
 
     for field, value in update_data.items():
         setattr(db_obj, field, value)
 
+    sign_product(db_obj)
+
     return _commit_product_change(
         db,
         actor=actor,
-        action=AUDIT_ACTION_UPDATE,
         db_obj=db_obj,
-        before_data=before_data,
     )
 
 
@@ -125,17 +111,13 @@ def delete_product(
     db_obj: Product,
     actor: AuthenticatedUser,
 ) -> Product:
-    before_data = product_audit_snapshot(
-        db_obj,
-    )
-
+    ensure_product_integrity(db_obj)
     db_obj.estado = False
     db_obj.fecha_eliminacion = datetime.now(timezone.utc)
+    sign_product(db_obj)
 
     return _commit_product_change(
         db,
         actor=actor,
-        action=AUDIT_ACTION_DELETE,
         db_obj=db_obj,
-        before_data=before_data,
     )

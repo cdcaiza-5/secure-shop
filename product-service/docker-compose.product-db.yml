@@ -3,23 +3,48 @@ services:
     image: postgres:16-alpine
     container_name: product-postgres
     restart: unless-stopped
-
     environment:
       POSTGRES_DB: product_db
-      POSTGRES_USER: product_user
-      POSTGRES_PASSWORD: Product_DB_2026.Change.This.Password
-
+      POSTGRES_USER: product_bootstrap
+      POSTGRES_PASSWORD: ${PRODUCT_DB_BOOTSTRAP_PASSWORD:?Set PRODUCT_DB_BOOTSTRAP_PASSWORD in .env}
     ports:
-      - "5433:5432"
-
+      - "127.0.0.1:5433:5432"
     volumes:
       - product_postgres_data:/var/lib/postgresql/data
-
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U product_user -d product_db"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -d product_db"]
       interval: 10s
       timeout: 5s
       retries: 5
+
+  product-db-bootstrap:
+    build: .
+    entrypoint: ["python"]
+    command: ["-m", "app.db.bootstrap"]
+    environment:
+      DB_HOST: product-postgres
+      DB_PORT: 5432
+      DB_NAME: product_db
+      DB_USER: product_bootstrap
+      DB_PASSWORD: ${PRODUCT_DB_BOOTSTRAP_PASSWORD:?Set PRODUCT_DB_BOOTSTRAP_PASSWORD in .env}
+      DB_SSLMODE: disable
+      PRODUCT_DB_BOOTSTRAP_PASSWORD: ${PRODUCT_DB_BOOTSTRAP_PASSWORD:?Set PRODUCT_DB_BOOTSTRAP_PASSWORD in .env}
+      PRODUCT_DB_RUNTIME_PASSWORD: ${PRODUCT_DB_PASSWORD:?Set PRODUCT_DB_PASSWORD in .env}
+      PRODUCT_DB_LEGACY_USER: ${PRODUCT_DB_LEGACY_USER:-product_app}
+      PRODUCT_DB_LEGACY_PASSWORD: ${PRODUCT_DB_PASSWORD:?Set PRODUCT_DB_PASSWORD in .env}
+      PRODUCT_INTEGRITY_KEY_VERSION: ${PRODUCT_INTEGRITY_KEY_VERSION:-v1}
+      PRODUCT_INTEGRITY_PREVIOUS_KEYS: ${PRODUCT_INTEGRITY_PREVIOUS_KEYS:-{}}
+      PRODUCT_HMAC_TRUST_EXISTING: ${PRODUCT_HMAC_TRUST_EXISTING:-false}
+    depends_on:
+      product-postgres:
+        condition: service_healthy
+    secrets:
+      - source: product_integrity_key
+        target: PRODUCT_INTEGRITY_KEY
+
+secrets:
+  product_integrity_key:
+    file: ../credentials/private/product-integrity.key
 
 volumes:
   product_postgres_data:

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,6 +10,7 @@ const publicDir = join(credentials, 'public');
 const privateDir = join(credentials, 'private');
 const caKey = join(privateDir, 'ca.key');
 const caCert = join(publicDir, 'ca.crt');
+const productIntegrityKey = join(privateDir, 'product-integrity.key');
 const force = process.argv.includes('--force');
 
 const services = [
@@ -45,6 +46,21 @@ function ensureCertificateAuthority() {
       '-out', caCert,
     ]);
   }
+}
+
+function ensureProductIntegrityKey() {
+  ensureDirectory(privateDir);
+  if (!exists(productIntegrityKey)) {
+    const key = execFileSync('openssl', ['rand', '-base64', '32'], { encoding: 'utf8' });
+    writeFileSync(productIntegrityKey, key, { mode: 0o600 });
+  }
+
+  const encodedKey = readFileSync(productIntegrityKey, 'utf8').trim();
+  const decodedKey = Buffer.from(encodedKey, 'base64');
+  if (decodedKey.length !== 32 || decodedKey.toString('base64') !== encodedKey) {
+    throw new Error('credentials/private/product-integrity.key must contain a base64-encoded 32-byte key');
+  }
+  chmodSync(productIntegrityKey, 0o600);
 }
 
 function exists(path) {
@@ -89,7 +105,9 @@ function issueCertificate(service) {
 }
 
 ensureCertificateAuthority();
+ensureProductIntegrityKey();
 for (const service of services) issueCertificate(service);
 
 console.log(`Certificados locales listos en ${credentials}`);
+console.log('Clave HMAC local lista (se conserva si ya existe)');
 console.log('CA para curl/Postman: credentials/public/ca.crt');

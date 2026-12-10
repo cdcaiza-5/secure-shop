@@ -60,8 +60,8 @@ services:
       - hba_file=/etc/secureshop/pg_hba.conf
     environment:
       POSTGRES_DB: product_db
-      POSTGRES_USER: product_app
-      POSTGRES_PASSWORD: ${PRODUCT_DB_PASSWORD:?Configura PRODUCT_DB_PASSWORD en .env}
+      POSTGRES_USER: product_bootstrap
+      POSTGRES_PASSWORD: ${PRODUCT_DB_BOOTSTRAP_PASSWORD:?Configura PRODUCT_DB_BOOTSTRAP_PASSWORD en .env}
     volumes:
       - product-data:/var/lib/postgresql/data
       - ./credentials/public/product-db:/etc/secureshop/tls:ro
@@ -72,10 +72,38 @@ services:
         gid: "0"
         mode: 0400
     healthcheck:
-      test: ["CMD-SHELL", "PGPASSWORD=\"$$POSTGRES_PASSWORD\" psql \"host=127.0.0.1 user=$$POSTGRES_USER dbname=$$POSTGRES_DB sslmode=verify-full sslrootcert=/etc/secureshop/tls/ca.crt\" -c 'SELECT 1'"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -d product_db"]
       interval: 5s
       timeout: 3s
       retries: 20
+
+  product-db-bootstrap:
+    build: ./product-service
+    entrypoint: ["python"]
+    command: ["-m", "app.db.bootstrap"]
+    environment:
+      DB_HOST: product-db
+      DB_PORT: 5432
+      DB_NAME: product_db
+      DB_USER: product_bootstrap
+      DB_PASSWORD: ${PRODUCT_DB_BOOTSTRAP_PASSWORD:?Configura PRODUCT_DB_BOOTSTRAP_PASSWORD en .env}
+      DB_SSLMODE: verify-full
+      DB_SSLROOTCERT: /etc/secureshop/tls/ca.crt
+      PRODUCT_DB_BOOTSTRAP_PASSWORD: ${PRODUCT_DB_BOOTSTRAP_PASSWORD:?Configura PRODUCT_DB_BOOTSTRAP_PASSWORD en .env}
+      PRODUCT_DB_RUNTIME_PASSWORD: ${PRODUCT_DB_PASSWORD:?Configura PRODUCT_DB_PASSWORD en .env}
+      PRODUCT_DB_LEGACY_USER: product_app
+      PRODUCT_DB_LEGACY_PASSWORD: ${PRODUCT_DB_PASSWORD:?Configura PRODUCT_DB_PASSWORD en .env}
+      PRODUCT_INTEGRITY_KEY_VERSION: ${PRODUCT_INTEGRITY_KEY_VERSION:-v1}
+      PRODUCT_INTEGRITY_PREVIOUS_KEYS: ${PRODUCT_INTEGRITY_PREVIOUS_KEYS:-{}}
+      PRODUCT_HMAC_TRUST_EXISTING: ${PRODUCT_HMAC_TRUST_EXISTING:-false}
+    volumes:
+      - ./credentials/public/product-db:/etc/secureshop/tls:ro
+    secrets:
+      - source: product_integrity_key
+        target: PRODUCT_INTEGRITY_KEY
+    depends_on:
+      product-db:
+        condition: service_healthy
 
   order-db:
     build: ./docker/mysql-tls
@@ -178,6 +206,8 @@ services:
       DB_PASSWORD: ${PRODUCT_DB_PASSWORD:?Configura PRODUCT_DB_PASSWORD en .env}
       DB_SSLMODE: verify-full
       DB_SSLROOTCERT: /etc/secureshop/tls/ca.crt
+      PRODUCT_INTEGRITY_KEY_VERSION: ${PRODUCT_INTEGRITY_KEY_VERSION:-v1}
+      PRODUCT_INTEGRITY_PREVIOUS_KEYS: ${PRODUCT_INTEGRITY_PREVIOUS_KEYS:-{}}
       USER_SERVICE_URL: https://users:3001
       MTLS_ENABLED: "true"
       TLS_CERT_FILE: /etc/secureshop/tls/tls.crt
@@ -192,9 +222,13 @@ services:
         uid: "10001"
         gid: "10001"
         mode: 0400
+      - source: product_integrity_key
+        target: PRODUCT_INTEGRITY_KEY
     depends_on:
       product-db:
         condition: service_healthy
+      product-db-bootstrap:
+        condition: service_completed_successfully
       users:
         condition: service_healthy
     healthcheck:
@@ -323,6 +357,8 @@ secrets:
     file: ./credentials/private/gateway/tls.key
   traefik_tls_key:
     file: ./credentials/private/traefik/tls.key
+  product_integrity_key:
+    file: ./credentials/private/product-integrity.key
 
 volumes:
   users-data:

@@ -1,3 +1,7 @@
+import base64
+import binascii
+
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -15,6 +19,10 @@ class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
 
     ENABLE_SEED: bool = False
+
+    PRODUCT_INTEGRITY_KEY: SecretStr
+    PRODUCT_INTEGRITY_KEY_VERSION: str = "v1"
+    PRODUCT_INTEGRITY_PREVIOUS_KEYS: dict[str, str] = Field(default_factory=dict)
 
     # ==========================================
     # PostgreSQL
@@ -46,8 +54,33 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(
         env_file=".env",
+        secrets_dir="/run/secrets",
         case_sensitive=True,
     )
+
+    @field_validator("PRODUCT_INTEGRITY_KEY")
+    @classmethod
+    def require_strong_integrity_key(cls, value: SecretStr) -> SecretStr:
+        cls._validate_integrity_key(value.get_secret_value())
+        return value
+
+    @field_validator("PRODUCT_INTEGRITY_PREVIOUS_KEYS")
+    @classmethod
+    def validate_previous_integrity_keys(cls, value: dict[str, str]) -> dict[str, str]:
+        for version, encoded_key in value.items():
+            if not version or len(version) > 32:
+                raise ValueError("Invalid previous product integrity key version")
+            cls._validate_integrity_key(encoded_key)
+        return value
+
+    @staticmethod
+    def _validate_integrity_key(value: str) -> None:
+        try:
+            key = base64.b64decode(value, validate=True)
+        except (binascii.Error, ValueError) as error:
+            raise ValueError("Product integrity key must be base64 encoded") from error
+        if len(key) != 32:
+            raise ValueError("Product integrity key must decode to exactly 32 bytes")
 
     @property
     def DATABASE_URL(self) -> URL:

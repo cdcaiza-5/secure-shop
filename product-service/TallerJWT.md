@@ -180,8 +180,10 @@ ENABLE_SEED=true
 DB_HOST=127.0.0.1
 DB_PORT=5433
 DB_NAME=product_db
-DB_USER=product_user
-DB_PASSWORD=Product_DB_2026.Change.This.Password
+DB_USER=product_app
+DB_PASSWORD=<runtime-secret>
+PRODUCT_INTEGRITY_KEY=<base64-from-openssl-rand-32-bytes>
+PRODUCT_INTEGRITY_KEY_VERSION=v1
 
 USER_SERVICE_URL=http://127.0.0.1:3001
 USER_SERVICE_AUTH_ME_PATH=/api/v1/auth/me
@@ -414,7 +416,13 @@ FastAPI está pensado precisamente para usar dependencias y subdependencias para
 
 # 11. Modificar el lifespan de FastAPI
 
-El `main.py` actual ya contiene:
+> **Nota de seguridad (Issue #5):** El ejemplo histórico de esta sección ya no
+> representa el arranque actual. El runtime valida el esquema en modo de solo
+> lectura; las tablas, firmas y triggers los prepara `product-db-bootstrap`
+> antes de iniciar FastAPI. `init_db()` se conserva únicamente como alias de
+> compatibilidad y no ejecuta DDL.
+
+En el ejemplo original, el `main.py` contenía:
 
 ```python
 init_db()

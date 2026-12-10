@@ -49,6 +49,16 @@ class AuditLog(Base):
         nullable=False,
     )
 
+    database_user: Mapped[str] = mapped_column(
+        String(63),
+        nullable=False,
+    )
+
+    source: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+    )
+
     action: Mapped[str] = mapped_column(
         String(20),
         nullable=False,

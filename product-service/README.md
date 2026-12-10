@@ -90,14 +90,22 @@ APP_NAME=product-service
 APP_VERSION=1.0.0
 API_V1_STR=/api/v1
 
-ENABLE_SEED=true
+ENABLE_SEED=false
 
 DB_HOST=127.0.0.1
 DB_PORT=5433
 DB_NAME=product_db
-DB_USER=product_user
-DB_PASSWORD=Product_DB_2026.Change.This.Password
+DB_USER=product_app
+DB_PASSWORD=<runtime-secret>
+PRODUCT_INTEGRITY_KEY=<base64-from-openssl-rand-32-bytes>
+PRODUCT_INTEGRITY_KEY_VERSION=v1
 ```
+
+Genera la clave local con `openssl rand -base64 32`. No guardes valores reales
+en archivos rastreados. El Compose principal monta el HMAC como secreto desde
+`credentials/private/product-integrity.key`; para ejecución local fuera de
+Docker puedes proporcionar `PRODUCT_INTEGRITY_KEY` por el gestor de secretos
+del entorno.
 
 Si reutilizas PostgreSQL en el puerto estándar:
 
@@ -166,7 +174,7 @@ localhost:5433 ───► PostgreSQL:5432
 Por ejemplo:
 
 ```bash
-docker exec -it product-postgres psql -U product_user -d product_db
+docker exec -it product-postgres psql -U product_bootstrap -d product_db
 ```
 
 Dentro de PostgreSQL:
@@ -213,13 +221,14 @@ Como tenemos:
 ENABLE_SEED=true
 ```
 
-al iniciar el proyecto se ejecutará:
+al iniciar el proyecto se ejecutará únicamente la carga inicial, después de
+que el trabajo privilegiado `product-db-bootstrap` haya preparado el esquema:
 
 ```text
-init_db()
+product-db-bootstrap (migración privilegiada, una vez por arranque)
       │
       ▼
-crear tablas
+Product Service (verificación de esquema en solo lectura)
       │
       ▼
 seed_database()
@@ -249,33 +258,84 @@ También se puede ejecutar manualmente:
 python -m app.db.seed
 ```
 
+El runtime ya no crea tablas, funciones ni triggers. Para el Compose del
+repositorio, el servicio `product-db-bootstrap` ejecuta las migraciones antes
+de que arranque `products`.
+
 ## Auditoría de productos
 
-Las operaciones `POST`, `PATCH` y `DELETE` de productos guardan en
-`audit_log` el actor (`actor_user_id` y `actor_username`), la acción, el
-`entity_id`, los snapshots `before_data` y `after_data` en JSONB y la fecha
-`created_at`. Cada cambio y su auditoría se confirman en la misma
-transacción.
+Un trigger `ENABLE ALWAYS` audita cada `INSERT`, `UPDATE` y `DELETE` directo
+en `products`, dentro de la misma transacción. Registra el usuario PostgreSQL,
+la acción, el UUID del producto, snapshots anteriores/nuevos y el origen de
+contexto del servicio. En SQL directo sin contexto de actor utiliza el UUID
+cero y `db:<rol>`; `database_user` conserva el rol efectivo que vio PostgreSQL,
+no la identidad de una persona física. `source` se basa en un contexto de sesión
+que sirve como pista operativa, no como límite de autenticación: una conexión con
+credenciales runtime puede establecer variables de sesión propias. El rol registrado
+por PostgreSQL es la atribución confiable disponible. El HMAC no se guarda en los snapshots.
 
 Los triggers `trg_audit_log_append_only` y `trg_audit_log_no_truncate`
-impiden `UPDATE`, `DELETE` y `TRUNCATE`. Se instalan de forma idempotente
-al arrancar y quedan en modo `ENABLE ALWAYS`, por lo que también se
-ejecutan con `session_replication_role = replica`, incluso cuando el
-usuario de la aplicación es owner o superuser. La protección cubre
-operaciones DML; un superuser siempre conserva la capacidad de modificar
-el esquema o desactivar triggers mediante DDL.
+impiden `UPDATE`, `DELETE` y `TRUNCATE`; el runtime solo tiene `SELECT` sobre
+`audit_log`. Los triggers y funciones pertenecen a `product_bootstrap`, no a
+`product_app`. Un superusuario conserva capacidad administrativa para cambiar
+el esquema o desactivar triggers; sus cambios no son invisibles para el HMAC
+si no conoce la clave fuera de la base de datos.
 
 Para verificar la configuración y el bloqueo de escrituras sin dejar datos
 de prueba:
 
 ```bash
-psql -h 127.0.0.1 -p 5433 -U product_user -d product_db \
+psql -h 127.0.0.1 -p 5433 -U product_bootstrap -d product_db \
   -f app/db/audit_verification.sql
 ```
 
 El script revierte su transacción y muestra los últimos registros de
 auditoría. Para probar además el modo réplica como superuser, descomenta
 el `SET LOCAL session_replication_role = replica` dentro del script.
+
+## Integridad HMAC y migración
+
+La firma HMAC-SHA256 usa JSON canónico con claves ordenadas y separadores
+estables. Protege `id`, SKU, nombre, descripción, marca, precio decimal con dos
+decimales, stock, stock mínimo, estado y eliminación lógica. La comparación se
+hace con `compare_digest`; la API no devuelve la firma ni la clave. Una lectura
+alterada genera un log con el UUID y responde HTTP 409 con un mensaje genérico.
+
+La clave actual debe decodificar a 32 bytes. Para una instalación Compose,
+crea el archivo ignorado por Git:
+
+```bash
+mkdir -p credentials/private
+openssl rand -base64 32 > credentials/private/product-integrity.key
+```
+
+No reemplaces ese archivo si ya existe: las firmas existentes dependen de esa
+clave. Configura `PRODUCT_INTEGRITY_KEY_VERSION` como `v1`; Compose monta el
+archivo como secreto solo en el runtime y el trabajo de migración. Render debe
+recibir el mismo valor como secreto `PRODUCT_INTEGRITY_KEY`.
+
+`product-db-bootstrap` separa las migraciones DDL del runtime. `product_app`
+no es propietario de tablas, no puede crear objetos ni roles, y solo tiene
+DML de catálogo más lectura de `audit_log`. El bootstrap crea/usa
+`product_bootstrap`, transfiere objetos y reduce los permisos de la cuenta
+antigua. En volúmenes heredados, conserva tablas y valores; asigna firmas solo
+a filas sin firma y falla si encuentra una firma existente inválida o metadatos
+de firma incompletos. Para inicializar el HMAC de productos antiguos sin firma,
+revisa primero los datos por un canal independiente y habilita
+`PRODUCT_HMAC_TRUST_EXISTING=true` solo para esa migración. Después vuelve a
+`false`. El proceso es idempotente y no recalcula firmas ya presentes.
+
+Para rotar claves, configura la nueva versión y clave como actuales y conserva
+las claves anteriores en `PRODUCT_INTEGRITY_PREVIOUS_KEYS` (objeto JSON por
+versión) mientras las firmas antiguas se verifican. Re-firma por lotes
+controlados con el servicio disponible y la clave versionada; elimina una
+clave anterior solo cuando no queden filas que la usen. No cambies la versión
+de una firma existente a mano.
+
+En Render configura `PRODUCT_INTEGRITY_KEY` como secreto y ejecuta
+`python -m app.db.bootstrap` como una tarea manual de migración separada, con
+credenciales administrativas temporales que no se agreguen al entorno del
+servicio web. Revisa la base heredada antes de permitir la firma inicial.
 
 ## 10. Comprobar que funciona
 

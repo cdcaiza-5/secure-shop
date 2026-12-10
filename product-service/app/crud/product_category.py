@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.models.product_category import ProductCategory
 from app.schemas.product_category import ProductCategoryCreate, ProductCategoryUpdate
+from app.security.product_integrity import ensure_product_integrity
 
 
 def create_product_category(db: Session, obj_in: ProductCategoryCreate) -> ProductCategory:
@@ -22,7 +23,10 @@ def get_product_category(db: Session, relation_id):
         )
         .where(ProductCategory.id == relation_id)
     )
-    return db.scalar(stmt)
+    relation = db.scalar(stmt)
+    if relation is not None:
+        ensure_product_integrity(relation.product)
+    return relation
 
 
 def get_product_categories(db: Session, skip: int = 0, limit: int = 20):
@@ -36,7 +40,10 @@ def get_product_categories(db: Session, skip: int = 0, limit: int = 20):
         .limit(limit)
         .order_by(ProductCategory.fecha_creacion.desc())
     )
-    return db.scalars(stmt).all()
+    relations = db.scalars(stmt).all()
+    for relation in relations:
+        ensure_product_integrity(relation.product)
+    return relations
 
 
 def get_categories_by_product(db: Session, product_id):
@@ -48,7 +55,10 @@ def get_categories_by_product(db: Session, product_id):
         )
         .where(ProductCategory.product_id == product_id)
     )
-    return db.scalars(stmt).all()
+    relations = db.scalars(stmt).all()
+    for relation in relations:
+        ensure_product_integrity(relation.product)
+    return relations
 
 
 def get_products_by_category(db: Session, category_id):
@@ -60,7 +70,10 @@ def get_products_by_category(db: Session, category_id):
         )
         .where(ProductCategory.category_id == category_id)
     )
-    return db.scalars(stmt).all()
+    relations = db.scalars(stmt).all()
+    for relation in relations:
+        ensure_product_integrity(relation.product)
+    return relations
 
 
 def update_product_category(

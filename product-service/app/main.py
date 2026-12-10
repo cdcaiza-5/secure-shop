@@ -29,7 +29,7 @@ configure_logging()
 logger = logging.getLogger(__name__)
 
 from app.db.init_db import (
-    init_db,
+    verify_db,
 )
 
 from app.db.seed import (
@@ -48,7 +48,7 @@ async def lifespan(
     # Base de datos
     # ========================================
 
-    init_db()
+    verify_db()
 
     if settings.ENABLE_SEED:
 

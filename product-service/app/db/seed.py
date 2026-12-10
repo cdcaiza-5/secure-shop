@@ -1,4 +1,5 @@
 from decimal import Decimal
+from uuid import uuid4
 
 import logging
 
@@ -12,6 +13,7 @@ from app.db.session import SessionLocal
 from app.models.category import Category
 from app.models.product import Product
 from app.models.product_category import ProductCategory
+from app.security.product_integrity import sign_product, verify_product_integrity
 
 
 # ============================================================
@@ -240,6 +242,8 @@ def seed_products(
             product = Product(
                 **item,
             )
+            product.id = uuid4()
+            sign_product(product)
 
             db.add(product)
 
@@ -252,6 +256,8 @@ def seed_products(
             )
 
         else:
+
+            verify_product_integrity(product)
 
             logger.info(
                 f"   ℹ️ Producto existente: "

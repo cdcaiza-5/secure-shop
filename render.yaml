@@ -118,6 +118,10 @@ services:
           property: password
       - key: DB_SSLMODE
         value: require
+      - key: PRODUCT_INTEGRITY_KEY
+        sync: false
+      - key: PRODUCT_INTEGRITY_KEY_VERSION
+        value: v1
       - key: USER_SERVICE_URL
         sync: false
 

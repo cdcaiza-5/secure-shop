@@ -1,71 +1,47 @@
+"""Read-only runtime schema validation; DDL belongs to the bootstrap job."""
+
 from sqlalchemy import text
 
-from app.db.base_class import Base
 from app.db.session import engine
 
-from app.models.audit_log import AuditLog
-from app.models.category import Category
-from app.models.product import Product
-from app.models.product_category import ProductCategory
 
+def verify_db() -> None:
+    statement = text(
+        """
+        SELECT
+            EXISTS (
+                SELECT 1
+                FROM pg_attribute
+                WHERE attrelid = to_regclass('public.products')
+                  AND attname IN ('integrity_hmac', 'integrity_key_version')
+                  AND attnotnull
+                  AND NOT attisdropped
+                GROUP BY attrelid
+                HAVING COUNT(*) = 2
+            ) AS products_ready,
+            EXISTS (
+                SELECT 1 FROM pg_trigger
+                WHERE tgrelid = to_regclass('public.products')
+                  AND tgname = 'trg_audit_products'
+                  AND tgenabled = 'A'
+            ) AS product_audit_ready,
+            EXISTS (
+                SELECT 1 FROM pg_trigger
+                WHERE tgrelid = to_regclass('public.audit_log')
+                  AND tgname = 'trg_audit_log_append_only'
+                  AND tgenabled = 'A'
+            ) AS audit_protection_ready
+        """
+    )
+    with engine.connect() as connection:
+        result = connection.execute(statement).one()
 
-AUDIT_APPEND_ONLY_STATEMENTS = (
-    """
-    LOCK TABLE audit_log IN ACCESS EXCLUSIVE MODE;
-    """,
-    """
-    CREATE OR REPLACE FUNCTION secureshop_audit_append_only()
-    RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-    BEGIN
-        RAISE EXCEPTION
-            'audit_log es append-only: operacion no permitida';
-    END;
-    $$;
-    """,
-    """
-    DROP TRIGGER IF EXISTS trg_audit_log_append_only
-    ON audit_log;
-    """,
-    """
-    CREATE TRIGGER trg_audit_log_append_only
-    BEFORE UPDATE OR DELETE ON audit_log
-    FOR EACH ROW
-    EXECUTE FUNCTION secureshop_audit_append_only();
-    """,
-    """
-    DROP TRIGGER IF EXISTS trg_audit_log_no_truncate
-    ON audit_log;
-    """,
-    """
-    CREATE TRIGGER trg_audit_log_no_truncate
-    BEFORE TRUNCATE ON audit_log
-    FOR EACH STATEMENT
-    EXECUTE FUNCTION secureshop_audit_append_only();
-    """,
-    """
-    ALTER TABLE audit_log
-    ENABLE ALWAYS TRIGGER trg_audit_log_append_only;
-    """,
-    """
-    ALTER TABLE audit_log
-    ENABLE ALWAYS TRIGGER trg_audit_log_no_truncate;
-    """,
-)
-
-
-def bootstrap_audit_append_only() -> None:
-    with engine.begin() as connection:
-        for statement in AUDIT_APPEND_ONLY_STATEMENTS:
-            connection.execute(text(statement))
+    if not all(result):
+        raise RuntimeError(
+            "Product database schema is not initialized; run the database bootstrap job"
+        )
 
 
 def init_db() -> None:
-    Base.metadata.create_all(
-        bind=engine,
-    )
-
-    # ENABLE ALWAYS también aplica al owner/superuser cuando
-    # session_replication_role = replica.
-    bootstrap_audit_append_only()
+    """Backward-compatible alias; validates schema and deliberately performs no DDL."""
+    verify_db()
