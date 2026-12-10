@@ -51,8 +51,18 @@ services:
         fromDatabase:
           name: secure-shop-users-db
           property: password
+      - key: DB_SSL
+        value: "true"
+      - key: DB_SSL_REJECT_UNAUTHORIZED
+        value: "false"
       - key: JWT_SECRET
         generateValue: true
+      - key: USERS_DATA_ENCRYPTION_KEY
+        sync: false
+      - key: USERS_DATA_ENCRYPTION_KEY_ID
+        value: users-v1
+      - key: USERS_DATA_HMAC_KEY
+        sync: false
       - key: CORS_ORIGINS
         sync: false
       - key: AUTH_FRONTEND_URL
@@ -69,6 +79,8 @@ services:
         sync: false
       - key: EMAIL_MFA_ENABLED
         value: "true"
+      - key: ORDER_EMAIL_SERVICE_TOKEN
+        sync: false
 
   - type: pserv
     name: secure-shop-products
@@ -101,6 +113,8 @@ services:
         fromDatabase:
           name: secure-shop-products-db
           property: password
+      - key: DB_SSLMODE
+        value: require
       - key: USER_SERVICE_URL
         sync: false
 
@@ -127,6 +141,16 @@ services:
         value: validate
       # El esquema y la clave se cargan con order/db/init (ver docs/GUIA-PEDIDOS.md).
       - key: ORDER_INTEGRITY_KEY
+        sync: false
+      - key: ORDER_CONFIRMATION_ED25519_PRIVATE_KEY
+        sync: false
+      - key: ORDER_CONFIRMATION_ED25519_PUBLIC_KEY
+        sync: false
+      - key: ORDER_CONFIRMATION_KEY_ID
+        value: orders-v1
+      - key: ORDER_EMAIL_SERVICE_TOKEN
+        sync: false
+      - key: ORDER_CONFIRMATION_PUBLIC_KEY_URL
         sync: false
       - key: USERS_SERVICE_URL
         sync: false

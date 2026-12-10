@@ -1,11 +1,42 @@
 entryPoints:
   web:
     address: ":8088"
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
+  websecure:
+    address: ":8443"
+    http:
+      tls: {}
+  ping:
+    address: ":8081"
 
 providers:
   file:
     filename: /etc/traefik/routes.yml
     watch: false
 
+log:
+  level: INFO
+  format: json
+
+accessLog:
+  format: json
+  fields:
+    names:
+      RequestLine: drop
+      RequestPath: drop
+      RequestURI: drop
+    headers:
+      defaultMode: drop
+      names:
+        User-Agent: keep
+        X-Request-Id: keep
+    queryParameters:
+      defaultMode: drop
+
 ping:
-  entryPoint: web
+  entryPoint: ping

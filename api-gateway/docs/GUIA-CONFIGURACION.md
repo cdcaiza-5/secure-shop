@@ -1,11 +1,11 @@
 # Cómo construir el API Gateway de SecureShop
 
-Traefik recibe las solicitudes en `http://localhost:8088` y las reenvía por la red interna de Docker Compose. El mismo punto de entrada sirve a React, Postman e Insomnia.
+Traefik recibe HTTP en `http://localhost:8088` y redirige a HTTPS en `https://localhost:8443`. El gateway sirve a React, Postman e Insomnia y reenvía por la red interna con mTLS.
 
 ~~~text
 Navegador / Postman / Insomnia
              |
-     localhost:8088 (Traefik)
+     localhost:8443 (Traefik, HTTPS)
              |
      Red interna de Compose
        ├── frontend:3000
@@ -23,7 +23,7 @@ New-Item -ItemType Directory -Path api-gateway -Force
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ~~~
 
-Configura las contraseñas de las bases y `JWT_SECRET`. Si tus volúmenes ya tienen datos, conserva las credenciales con las que se inicializaron. `GATEWAY_PORT` define el puerto del equipo y vale `8088` por defecto.
+Configura las contraseñas de las bases y `JWT_SECRET`. Si tus volúmenes ya tienen datos, conserva las credenciales con las que se inicializaron. `GATEWAY_PORT` define el puerto HTTP del equipo y vale `8088`; `GATEWAY_HTTPS_PORT` define el HTTPS y vale `8443`.
 
 ## 2. Definir el puerto y la configuración de arranque
 
@@ -32,7 +32,11 @@ Crea [traefik.yml](../traefik.yml) dentro de `api-gateway/`.
 ~~~yaml
 entryPoints:
   web:
-    address: ":8088"
+    address: ":8088"   # redirige a websecure
+  websecure:
+    address: ":8443"
+    http:
+      tls: {}
 
 providers:
   file:
@@ -43,7 +47,7 @@ ping:
   entryPoint: web
 ~~~
 
-- `entryPoints.web.address` abre el puerto interno `8088`. Las reglas que declaran `entryPoints: [web]` escuchan ahí.
+- `entryPoints.web.address` abre el puerto HTTP interno `8088` y redirige a `websecure`. Las reglas escuchan en `websecure` (`8443`) con TLS.
 - `providers.file.filename` señala el archivo que contiene las rutas. Con `watch: false`, reconstruye la imagen para incorporar cambios.
 - `ping.entryPoint` habilita `GET /ping` en ese puerto para comprobar que Traefik responde.
 
@@ -92,15 +96,15 @@ http:
     users:
       loadBalancer:
         servers:
-          - url: http://users:3001
+          - url: https://users:3001
     products:
       loadBalancer:
         servers:
-          - url: http://products:8000
+          - url: https://products:8000
     orders:
       loadBalancer:
         servers:
-          - url: http://orders:8080
+          - url: https://orders:8080
     frontend:
       loadBalancer:
         servers:
@@ -141,6 +145,7 @@ services:
     build: ./api-gateway
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-8088}:8088"
+      - "127.0.0.1:${GATEWAY_HTTPS_PORT:-8443}:8443"
     depends_on:
       frontend:
         condition: service_healthy
@@ -158,7 +163,7 @@ services:
 ~~~
 
 - `build` apunta al directorio del gateway y usa su Dockerfile.
-- `ports` publica el puerto interno `8088` en el puerto del equipo. La dirección `127.0.0.1` limita el acceso al entorno local.
+- `ports` publica `8088` (redirección HTTP) y `8443` (HTTPS). La dirección `127.0.0.1` limita el acceso al entorno local. Los certificados se generan con `node scripts/setup-local-tls.mjs`.
 - `depends_on` espera a que el frontend y las tres API estén saludables.
 - `healthcheck` consulta el `/ping` interno mediante el comando de Traefik.
 
@@ -177,21 +182,21 @@ build:
 docker compose config --quiet
 docker compose up -d --build --wait
 docker compose ps
-curl.exe -f http://localhost:8088/ping
-curl.exe -f http://localhost:8088/api/v1/health
-curl.exe -f http://localhost:8088/api/v1/health/products
-curl.exe -f "http://localhost:8088/api/v1/orders?page=0&size=5"
+curl.exe --cacert credentials/public/ca.crt -f https://localhost:8443/ping
+curl.exe --cacert credentials/public/ca.crt -f https://localhost:8443/api/v1/health
+curl.exe --cacert credentials/public/ca.crt -f https://localhost:8443/api/v1/health/products
+curl.exe --cacert credentials/public/ca.crt -f "https://localhost:8443/api/v1/orders?page=0&size=5"
 ~~~
 
-Las cuatro solicitudes deben responder con `200`. Abre [SecureShop](http://localhost:8088/auth/login) para probar la interfaz. Si obtienes `502`, revisa `docker compose logs --tail 100 gateway users products orders frontend` y comprueba que el nombre y el puerto interno del destino coincidan con Compose.
+Las cuatro solicitudes deben responder con `200`. Abre [SecureShop](https://localhost:8443/auth/login) para probar la interfaz. Si obtienes `502`, revisa `docker compose logs --tail 100 gateway users products orders frontend` y comprueba que el nombre y el puerto interno del destino coincidan con Compose.
 
 ## 7. Habilitar el retorno de Google OAuth
 
-Si usas Google, registra `http://localhost:8088/api/v1/auth/google/callback` como URI de redireccionamiento autorizado del cliente OAuth en Google Cloud. Usa el mismo host y puerto al abrir la aplicación y en estas variables. Si configuraste otro puerto, sustitúyelo en los tres lugares.
+Si usas Google, registra `https://localhost:8443/api/v1/auth/google/callback` como URI de redireccionamiento autorizado del cliente OAuth en Google Cloud. Usa el mismo host y puerto al abrir la aplicación y en estas variables. Si configuraste otro puerto, sustitúyelo en los tres lugares.
 
 ```dotenv
-AUTH_FRONTEND_URL=http://localhost:8088
-GOOGLE_REDIRECT_URI=http://localhost:8088/api/v1/auth/google/callback
+AUTH_FRONTEND_URL=https://localhost:8443
+GOOGLE_REDIRECT_URI=https://localhost:8443/api/v1/auth/google/callback
 ```
 
 Si ya tenías un `CORS_ORIGINS` explícito para la URL anterior, actualízalo también. Después de editar `.env`, aplica el cambio con `docker compose up -d --wait`. Usuarios conserva la gestión de OAuth, JWT, roles y MFA. Traefik reenvía el encabezado `Authorization` a los servicios.

@@ -1,36 +1,41 @@
 http:
   routers:
+    ping:
+      entryPoints: [websecure]
+      rule: Path(`/ping`)
+      service: ping@internal
+
     users:
-      entryPoints: [web]
+      entryPoints: [websecure]
       rule: >-
         Path(`/api/v1/health`) ||
         PathRegexp(`^/api/v1/(auth|users|roles|modulos|menus|user-roles)(/|$)`)
       service: users
 
     products:
-      entryPoints: [web]
+      entryPoints: [websecure]
       rule: PathRegexp(`^/api/v1/(products|categories|product-categories)(/|$)`)
       service: products
 
     products-health:
-      entryPoints: [web]
+      entryPoints: [websecure]
       rule: Path(`/api/v1/health/products`)
       middlewares: [products-health-path]
       service: products
 
     orders:
-      entryPoints: [web]
+      entryPoints: [websecure]
       rule: PathRegexp(`^/api/v1/orders(/|$)`)
       service: orders
 
     orders-health:
-      entryPoints: [web]
+      entryPoints: [websecure]
       rule: Path(`/api/v1/health/orders`)
       middlewares: [orders-health-path]
       service: orders
 
     frontend:
-      entryPoints: [web]
+      entryPoints: [websecure]
       rule: PathPrefix(`/`) && !Path(`/api`) && !PathPrefix(`/api/`)
       priority: 1
       service: frontend
@@ -47,17 +52,33 @@ http:
   services:
     users:
       loadBalancer:
+        serversTransport: mtls
         servers:
-          - url: http://users:3001
+          - url: https://users:3001
     products:
       loadBalancer:
+        serversTransport: mtls
         servers:
-          - url: http://products:8000
+          - url: https://products:8000
     orders:
       loadBalancer:
+        serversTransport: mtls
         servers:
-          - url: http://orders:8080
+          - url: https://orders:8080
     frontend:
       loadBalancer:
         servers:
           - url: http://frontend:3000
+
+  serversTransports:
+    mtls:
+      rootCAs:
+        - /etc/traefik/client/ca.crt
+      certificates:
+        - certFile: /etc/traefik/client/tls.crt
+          keyFile: /run/secrets/traefik_client_key
+
+tls:
+  certificates:
+    - certFile: /etc/traefik/tls/tls.crt
+      keyFile: /run/secrets/gateway_key

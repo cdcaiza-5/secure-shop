@@ -1,12 +1,12 @@
 # Probar SecureShop con Postman e Insomnia
 
-Esta guía usa el gateway local `http://localhost:8088`. Si aún no levantaste el proyecto o necesitas cargar los datos iniciales, sigue la [guía de configuración](GUIA-CONFIGURACION.md).
+Esta guía usa el gateway local `https://localhost:8443`. Para curl, añade `--cacert credentials/public/ca.crt`. Si aún no levantaste el proyecto o necesitas cargar los datos iniciales, sigue la [guía de configuración](GUIA-CONFIGURACION.md).
 
 ## 1. Preparar el cliente
 
 | Variable | Valor inicial |
 | --- | --- |
-| `base_url` | `http://localhost:8088` |
+| `base_url` | `https://localhost:8443` |
 | `identifier` | `jperez` para las operaciones de administrador |
 | `password` | Contraseña por defecto de la cuenta, según la tabla que sigue |
 | `mfa_code` | Código recibido por correo o el `DEMO_ACCESS_CODE` local cuando el login devuelve `method: "demo"` |
@@ -65,7 +65,7 @@ La respuesta es `200`. Si contiene `accessToken`, guárdalo como `access_token`.
 }
 ```
 
-Guarda el `accessToken` de la segunda respuesta y el `user.id` como `user_id`. El desafío vence a los cinco minutos. Cuando `method` es `demo`, el código de prueba se obtiene de la configuración local. Cuando es `email`, se obtiene del buzón de la cuenta. Para el flujo interactivo de Google usa el [inicio de sesión](http://localhost:8088/auth/login). En los clientes HTTP puedes inspeccionar el `302` de `GET /api/v1/auth/google` desactivando el seguimiento de redirecciones.
+Guarda el `accessToken` de la segunda respuesta y el `user.id` como `user_id`. El desafío vence a los cinco minutos. Cuando `method` es `demo`, el código de prueba se obtiene de la configuración local. Cuando es `email`, se obtiene del buzón de la cuenta. Para el flujo interactivo de Google usa el [inicio de sesión](https://localhost:8443/auth/login). En los clientes HTTP puedes inspeccionar el `302` de `GET /api/v1/auth/google` desactivando el seguimiento de redirecciones.
 
 ## 4. Probar usuarios, roles y menús
 
