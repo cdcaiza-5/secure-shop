@@ -1,6 +1,6 @@
 # Guía de Docker y Docker Compose para SecureShop
 
-Para levantar y probar la configuración actual, sigue la [guía del API Gateway](../api-gateway/docs/GUIA-CONFIGURACION.md). Los bloques de abajo describen la configuración anterior, que publicaba los puertos de cada aplicación por separado.
+Para levantar y probar la configuración actual, sigue la [guía del API Gateway](../api-gateway/docs/GUIA-CONFIGURACION.md) y la [guía de mitigaciones](GUIA-MITIGACIONES.md). Los bloques de abajo describen la configuración anterior, que publicaba los puertos de cada aplicación por separado.
 
 ## 1. Identifica los siete servicios
 

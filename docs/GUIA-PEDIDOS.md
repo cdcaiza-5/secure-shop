@@ -62,7 +62,8 @@ El esquema está en [`order/db/init/01-schema.sql`](../order/db/init/01-schema.s
 
 Tablas de soporte:
 
-- `order_audit` registra cada alta y cada cambio de estado con la cuenta MySQL que lo hizo (`USER()`). Solo escriben en ella los triggers.
+- `order_audit` registra cada alta y cada cambio de estado con la cuenta MySQL (`USER()`) y el UUID del usuario de la aplicación (`app_user_id`). Solo escriben en ella los triggers.
+- `order_email_confirmations` guarda el payload, la firma Ed25519 y el estado del correo de confirmación.
 - `order_integrity_key` guarda la clave HMAC. Ninguna cuenta de aplicación ni de consulta puede leerla.
 
 ## 3. Módulo de pedidos con desplegables
@@ -109,10 +110,13 @@ Solo `orders-service` conoce la clave (`ORDER_INTEGRITY_KEY`), y solo sella un p
 
 ## 5. Puesta en marcha
 
-1. Copia `.env.example` a `.env` y cambia las contraseñas. Genera tu propia clave:
+1. Copia `.env.example` a `.env` y cambia las contraseñas y claves. Genera las claves indicadas en `.env.example` y los certificados locales:
 
    ~~~bash
-   openssl rand -hex 32   # pégala en ORDER_INTEGRITY_KEY
+   openssl rand -hex 32       # ORDER_INTEGRITY_KEY y otras claves hexadecimales
+   openssl rand -base64 32    # USERS_DATA_ENCRYPTION_KEY
+   openssl rand -base64 32    # USERS_DATA_HMAC_KEY
+   node scripts/setup-local-tls.mjs
    ~~~
 
 2. Levanta el sistema y siembra usuarios, roles y menús. El seed también crea el módulo **Ventas**:
@@ -133,7 +137,7 @@ Solo `orders-service` conoce la clave (`ORDER_INTEGRITY_KEY`), y solo sella un p
    docker compose up -d --wait
    ~~~
 
-4. Abre `http://localhost:8088`, inicia sesión (por ejemplo, `jperez` / `ClaveSegura2026!`, rol ADMIN) y entra en **Pedidos**.
+4. Abre `https://localhost:8443`, inicia sesión (por ejemplo, `jperez` / `ClaveSegura2026!`, rol ADMIN) y entra en **Pedidos**.
 
 ## 6. Consulta en vivo
 
@@ -165,7 +169,8 @@ GROUP BY o.id, o.total;
 Revisa la auditoría, con la cuenta MySQL que creó o modificó cada pedido:
 
 ~~~sql
-SELECT BIN_TO_UUID(order_id) AS pedido, operation, detail, db_account, changed_at
+SELECT BIN_TO_UUID(order_id) AS pedido, operation, detail, db_account,
+       BIN_TO_UUID(app_user_id) AS usuario_app, changed_at
 FROM order_audit ORDER BY id DESC;
 ~~~
 
@@ -231,7 +236,9 @@ FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = 'order_db';
 3. **Verificación multibase.** En la interfaz, como ADMIN u OPERADOR, pulsa **Verificación multibase**. También puedes llamar directamente a la API:
 
    ~~~bash
-   curl -H "Authorization: Bearer $TOKEN" http://localhost:8088/api/v1/orders/integrity
+   curl --cacert credentials/public/ca.crt \
+     -H "Authorization: Bearer $TOKEN" \
+     https://localhost:8443/api/v1/orders/integrity
    ~~~
 
    El servicio recorre `order_db` y consulta `users_db` y `product_db` por cada usuario y producto referenciados. Informa de sellos inválidos, usuarios o productos inexistentes, SKU distintos y totales incorrectos.
