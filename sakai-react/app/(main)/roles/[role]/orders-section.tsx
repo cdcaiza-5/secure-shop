@@ -42,10 +42,14 @@ const nextStatuses: Record<OrderStatus, OrderStatus[]> = {
 const actionLabels: Record<OrderStatus | 'DELETE', string> = {
     PENDING: 'Pendiente', CONFIRMED: 'Confirmar', COMPLETED: 'Completar', CANCELLED: 'Cancelar', DELETE: 'Eliminar'
 };
+const actionIcons: Record<OrderStatus | 'DELETE', string> = {
+    PENDING: 'pi pi-clock', CONFIRMED: 'pi pi-check', COMPLETED: 'pi pi-check-circle', CANCELLED: 'pi pi-times', DELETE: 'pi pi-trash'
+};
 
 const money = new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' });
 const dateTime = new Intl.DateTimeFormat('es-EC', { dateStyle: 'short', timeStyle: 'short' });
 const shortId = (id: string) => id.slice(0, 8);
+const ordersCount = (count: number) => `${count} ${count === 1 ? 'pedido' : 'pedidos'}`;
 
 async function allOrders(path: string, signal: AbortSignal) {
     const rows: Order[] = [];
@@ -224,10 +228,12 @@ export function OrdersSection({ role }: { role: string }) {
         }
     }
 
-    const availableActions = (order: Order): (OrderStatus | 'DELETE')[] => [
+    // Un pedido con el sello roto queda congelado: el backend rechaza cualquier cambio (409),
+    // así que solo se ofrece verlo. La limpieza la hace un DBA tras revisar la auditoría.
+    const availableActions = (order: Order): (OrderStatus | 'DELETE')[] => order.integrityValid ? [
         ...(staff ? nextStatuses[order.status] : order.status === 'PENDING' ? ['CANCELLED' as const] : []),
         ...(admin ? ['DELETE' as const] : [])
-    ];
+    ] : [];
 
     return (
         <section className="card">
@@ -253,12 +259,14 @@ export function OrdersSection({ role }: { role: string }) {
                 <Column header="Estado" body={(order: Order) => <StatusTag status={order.status} />} />
                 <Column header="Integridad" body={(order: Order) => <IntegrityTag valid={order.integrityValid} />} />
                 <Column header="Acciones" body={(order: Order) => (
-                    <div className="flex flex-wrap gap-1">
-                        <Button type="button" size="small" text icon="pi pi-eye" title="Ver detalle"
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 2.25rem)', gap: '0.25rem' }}>
+                        <Button type="button" size="small" text rounded icon="pi pi-eye" style={{ width: '2.25rem', height: '2.25rem' }}
+                            tooltip="Ver detalle" tooltipOptions={{ position: 'top' }}
                             aria-label={`Ver detalle del pedido ${shortId(order.id)}`} onClick={() => setDetail(order)} />
                         {availableActions(order).map(next => (
-                            <Button key={next} type="button" size="small" text label={next === 'DELETE' ? undefined : actionLabels[next]}
-                                icon={next === 'DELETE' ? 'pi pi-trash' : undefined} title={actionLabels[next]}
+                            <Button key={next} type="button" size="small" text rounded icon={actionIcons[next]}
+                                style={{ width: '2.25rem', height: '2.25rem' }}
+                                tooltip={actionLabels[next]} tooltipOptions={{ position: 'top' }}
                                 aria-label={`${actionLabels[next]} pedido ${shortId(order.id)}`}
                                 severity={next === 'CANCELLED' || next === 'DELETE' ? 'danger' : undefined}
                                 onClick={() => { setDialogError(''); setAction({ order, next }); }} />
@@ -295,6 +303,7 @@ export function OrdersSection({ role }: { role: string }) {
                                     <label htmlFor={`order-quantity-${line.key}`}>Cantidad</label>
                                     <InputNumber inputId={`order-quantity-${line.key}`} value={line.quantity} min={1}
                                         max={Math.max(1, Math.min(100, product?.stock ?? 100))} showButtons
+                                        className="w-full" inputStyle={{ width: '100%', minWidth: 0 }}
                                         onValueChange={event => updateLine(line.key, { quantity: event.value ?? 1 })} />
                                 </div>
                                 <Button type="button" text severity="danger" icon="pi pi-times" aria-label={`Quitar producto ${index + 1}`}
@@ -375,12 +384,12 @@ export function OrdersSection({ role }: { role: string }) {
                 <Dialog visible modal header="Verificación multibase de pedidos" onHide={() => setReport(null)}
                     style={{ width: '56rem', maxWidth: '95vw' }}>
                     <p className="mt-0">
-                        Se contrastaron {report.ordersChecked} pedidos de <code>order_db</code> (MySQL) con <code>users_db</code> y{' '}
+                        Se contrastaron {ordersCount(report.ordersChecked)} de <code>order_db</code> (MySQL) con <code>users_db</code> y{' '}
                         <code>product_db</code> (PostgreSQL) y con su sello HMAC.
                         {report.truncated && ' Solo se revisaron los pedidos más recientes.'}
                     </p>
                     <Notices severity={report.ordersWithProblems ? 'warn' : 'success'} text={report.ordersWithProblems
-                        ? `${report.ordersWithProblems} pedido(s) con inconsistencias.`
+                        ? `${ordersCount(report.ordersWithProblems)} con inconsistencias.`
                         : 'Todos los pedidos son consistentes con usuarios, productos y su sello de integridad.'} />
                     {report.findings.length > 0 && (
                         <DataTable value={report.findings} dataKey="orderId" stripedRows>
