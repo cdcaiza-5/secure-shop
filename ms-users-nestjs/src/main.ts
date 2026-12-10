@@ -95,7 +95,7 @@ async function bootstrap() {
    * @Exclude().
    */
   app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
-  app.useGlobalFilters(new AllExceptionsFilter());
+  app.useGlobalFilters(new AllExceptionsFilter(nodeEnv));
 
   /*
    * /api/v1/...

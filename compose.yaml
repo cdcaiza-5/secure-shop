@@ -114,7 +114,7 @@ services:
   users:
     build: ./ms-users-nestjs
     environment:
-      NODE_ENV: ${USERS_NODE_ENV:-development}
+      NODE_ENV: ${USERS_NODE_ENV:-production}
       PORT: 3001
       CORS_ORIGINS: ${CORS_ORIGINS:-https://localhost:8443,https://127.0.0.1:8443}
       DB_HOST: users-db

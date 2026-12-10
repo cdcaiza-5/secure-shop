@@ -17,6 +17,8 @@ type RequestWithId = Request & {
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
 
+  constructor(private readonly nodeEnv = process.env.NODE_ENV ?? 'production') {}
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
 
@@ -64,13 +66,48 @@ export class AllExceptionsFilter implements ExceptionFilter {
       );
     }
 
+    if (this.nodeEnv === 'production') {
+      message = this.publicMessage(status);
+
+      // Keep only fields needed by the existing email verification flow.
+      // In particular, do not echo personal data such as an email address.
+      for (const key of Object.keys(details)) {
+        if (!['code', 'challengeId', 'emailSent', 'retryAfterSeconds'].includes(key)) {
+          delete details[key];
+        }
+      }
+    }
+
     response.status(status).json({
       statusCode: status,
       message,
       ...details,
       timestamp: new Date().toISOString(),
-      path: request.url,
+      path: this.nodeEnv === 'production' ? request.path : request.url,
       requestId: request.requestId,
     });
+  }
+
+  private publicMessage(status: number): string {
+    if (status >= HttpStatus.INTERNAL_SERVER_ERROR) return 'Internal server error';
+
+    switch (status) {
+      case HttpStatus.BAD_REQUEST:
+        return 'Solicitud inválida';
+      case HttpStatus.UNAUTHORIZED:
+        return 'No autenticado';
+      case HttpStatus.FORBIDDEN:
+        return 'Solicitud no autorizada';
+      case HttpStatus.NOT_FOUND:
+        return 'Recurso no encontrado';
+      case HttpStatus.CONFLICT:
+        return 'Conflicto en la solicitud';
+      case HttpStatus.TOO_MANY_REQUESTS:
+        return 'Demasiadas solicitudes';
+      default:
+        return status >= 400 && status < 500
+          ? 'Solicitud rechazada'
+          : 'Error en la solicitud';
+    }
   }
 }

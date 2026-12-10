@@ -298,8 +298,8 @@ services:
     build: ./ms-users-nestjs
     # Define las variables que recibe el contenedor al ejecutar.
     environment:
-      # Selecciona el entorno de NestJS. El valor local por defecto es development.
-      NODE_ENV: ${USERS_NODE_ENV:-development}
+      # Selecciona el entorno de NestJS. Por defecto se ejecuta con production.
+      NODE_ENV: ${USERS_NODE_ENV:-production}
       # Fija el puerto de NestJS dentro del contenedor.
       PORT: 3001
       # Indica qué orígenes del navegador pueden llamar a Usuarios.
@@ -507,6 +507,8 @@ Abre `.env` y configura estos valores con credenciales nuevas. Mantén los secre
 | `JWT_SECRET` | Firma de las sesiones. SecureShop requiere al menos 32 caracteres. |
 
 Las imágenes de base de datos aplican los datos iniciales cuando el volumen está vacío. Cambiar una contraseña en `.env` con una base existente también requiere actualizar la contraseña en el motor. Los puertos externos se pueden cambiar en `.env`. Si cambias `NEXT_PUBLIC_USERS_API_URL`, reconstruye el frontend porque Next.js incorpora ese valor en el código del navegador durante la compilación. [Variables de entorno en Next.js](https://nextjs.org/docs/app/guides/environment-variables)
+
+User Service usa `production` por defecto en Docker Compose. Para obtener mensajes detallados durante el desarrollo, configura `USERS_NODE_ENV=development` en `.env`.
 
 ## 6. Valida y levanta los servicios
 
