@@ -11,6 +11,10 @@ entryPoints:
     address: ":8443"
     http:
       tls: {}
+    # The gateway is directly exposed by Compose. Trust no client-supplied
+    # X-Forwarded-* headers; rateLimit uses the connection's RemoteAddr.
+    forwardedHeaders:
+      insecure: false
   ping:
     address: ":8081"
 

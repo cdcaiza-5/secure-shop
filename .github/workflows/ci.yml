@@ -51,6 +51,9 @@ jobs:
           status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 15 --cacert credentials/public/ca.crt 'https://localhost:8443/api/v1/orders?size=1')
           test "$status" = 401 || { echo "GET /api/v1/orders sin token devolvió $status (se esperaba 401)"; exit 1; }
 
+      - name: Exercise API Gateway rate limits
+        run: node --test api-gateway/tests/rate-limit.integration.test.mjs
+
       - name: Check mTLS between services
         run: |
           if docker compose --env-file .env.example exec -T orders sh -c 'curl --silent --max-time 5 --cacert "$TLS_CA_FILE" https://users:3001/api/v1/health' >/dev/null 2>&1; then

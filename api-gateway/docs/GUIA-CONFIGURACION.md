@@ -118,6 +118,22 @@ http:
 
 Traefik reenvía el encabezado `Authorization`. El microservicio de usuarios mantiene el login, MFA y la emisión de JWT. Cada aplicación conserva sus propias comprobaciones de permisos. [Configuración de rutas por archivo de Traefik](https://doc.traefik.io/traefik/reference/dynamic-configuration/file/)
 
+## Rate limiting de la API
+
+Traefik aplica `api-general` a las rutas de usuarios, productos, pedidos y sus endpoints de salud: promedio de **60 solicitudes por minuto por IP**, con un burst de **30** para absorber ráfagas cortas de navegación. En creación de pedidos, `POST /api/v1/orders`, `orders-create-limit` permite **5 por minuto**, con un burst de **3**. El bucket de creación es independiente del general; las lecturas de pedidos solo usan el general. Si la carga observada requiere ajustes, cambia `average`, `period` y `burst` en `routes.yml` y vuelve a construir `gateway`.
+
+El rate limiter usa la dirección de conexión (`RemoteAddr`) de Traefik. No se selecciona la identidad desde `X-Forwarded-For` y el entrypoint no confía en cabeceras reenviadas de clientes. Esto es apropiado para Compose, donde Traefik recibe directamente las conexiones. Traefik documenta `RemoteAddr` como criterio predeterminado cuando no se configura `ipStrategy` ([rateLimit de Traefik 3.6](https://doc.traefik.io/traefik/v3.6/reference/routing-configuration/http/middlewares/ratelimit/)).
+
+`render.yaml` despliega los servicios por separado y no incluye Traefik; estos límites del gateway se aplican al stack de Docker Compose. Si se coloca Traefik detrás de otro proxy en el futuro, configura únicamente las IP/CIDR de ese proxy en `forwardedHeaders.trustedIPs` y vuelve a evaluar cómo obtener una IP de cliente segura para el rate limiter. No habilites `forwardedHeaders.insecure` ni confíes en valores de `X-Forwarded-For` suministrados por clientes.
+
+Con los servicios de Compose levantados, ejecuta la prueba de integración real desde la raíz:
+
+~~~powershell
+node --test api-gateway/tests/rate-limit.integration.test.mjs
+~~~
+
+La prueba crea una red efímera con clientes de IP distintas, verifica los límites general y específico, intenta falsificar `X-Forwarded-For` y comprueba HTTPS, mTLS y las rutas del frontend. Al terminar retira sus contenedores y su red temporal; no toca volúmenes.
+
 ## 4. Crear el Dockerfile y construir la imagen
 
 Agrega el [Dockerfile](../Dockerfile) dentro de `api-gateway/`.
