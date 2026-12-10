@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidTrustedProxySetting } from './trusted-proxies.js';
 
 const optionalSecret = z.preprocess(value => value === '' ? undefined : value, z.string().min(1).optional());
 const base64Key = z.string().refine(value => {
@@ -18,7 +19,13 @@ export const envSchema = z.object({
 
   CORS_ORIGINS: z.string().default('http://localhost:3000'),
 
-  TRUST_PROXY: z.string().optional(),
+  TRUST_PROXY: z
+    .string()
+    .default('')
+    .refine(
+      isValidTrustedProxySetting,
+      'TRUST_PROXY debe contener IP/CIDR o loopback, linklocal, uniquelocal; no admite saltos ni comodines',
+    ),
 
   DB_HOST: z.string().min(1),
 

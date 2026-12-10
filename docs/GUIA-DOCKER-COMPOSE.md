@@ -505,6 +505,7 @@ Abre `.env` y configura estos valores con credenciales nuevas. Mantén los secre
 | `ORDER_DB_PASSWORD` | Cuenta de aplicación MySQL y conexión de Spring Boot. |
 | `ORDER_DB_ROOT_PASSWORD` | Cuenta administradora de MySQL. |
 | `JWT_SECRET` | Firma de las sesiones. SecureShop requiere al menos 32 caracteres. |
+| `USERS_TRUST_PROXY` | CIDR de proxies confiables para User Service. Compose usa `172.16.0.0/12`; ajústalo si la red Docker tiene otra subred. |
 
 Las imágenes de base de datos aplican los datos iniciales cuando el volumen está vacío. Cambiar una contraseña en `.env` con una base existente también requiere actualizar la contraseña en el motor. Los puertos externos se pueden cambiar en `.env`. Si cambias `NEXT_PUBLIC_USERS_API_URL`, reconstruye el frontend porque Next.js incorpora ese valor en el código del navegador durante la compilación. [Variables de entorno en Next.js](https://nextjs.org/docs/app/guides/environment-variables)
 

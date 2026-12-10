@@ -33,6 +33,9 @@ services:
         value: "3001"
       - key: NODE_ENV
         value: production
+      # Render enruta el tráfico web mediante proxies de su red privada.
+      - key: TRUST_PROXY
+        value: uniquelocal
       - key: DB_HOST
         fromDatabase:
           name: secure-shop-users-db

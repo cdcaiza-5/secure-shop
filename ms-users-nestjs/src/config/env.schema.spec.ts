@@ -20,4 +20,22 @@ describe('envSchema', () => {
     expect(envSchema.parse({ ...requiredEnvironment, NODE_ENV: 'development' }).NODE_ENV)
       .toBe('development');
   });
+
+  it('leaves proxy trust disabled when no trusted proxies are configured', () => {
+    expect(envSchema.parse(requiredEnvironment).TRUST_PROXY).toBe('');
+  });
+
+  it.each(['172.16.0.0/12', '127.0.0.2/32', 'uniquelocal', 'loopback, linklocal']) (
+    'accepts explicit trusted proxy ranges: %s', (trustProxy) => {
+      expect(envSchema.parse({ ...requiredEnvironment, TRUST_PROXY: trustProxy }).TRUST_PROXY)
+        .toBe(trustProxy);
+    },
+  );
+
+  it.each(['true', '1', '*', '0.0.0.0/0', '172.16.0.0/99', 'not-an-ip']) (
+    'rejects unsafe or invalid proxy trust values: %s', (trustProxy) => {
+      expect(envSchema.safeParse({ ...requiredEnvironment, TRUST_PROXY: trustProxy }).success)
+        .toBe(false);
+    },
+  );
 });

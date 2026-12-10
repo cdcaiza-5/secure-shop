@@ -115,6 +115,8 @@ services:
     build: ./ms-users-nestjs
     environment:
       NODE_ENV: ${USERS_NODE_ENV:-production}
+      # Solo confía en proxies de la red privada de Docker; ajusta si cambias la subred.
+      TRUST_PROXY: ${USERS_TRUST_PROXY:-172.16.0.0/12}
       PORT: 3001
       CORS_ORIGINS: ${CORS_ORIGINS:-https://localhost:8443,https://127.0.0.1:8443}
       DB_HOST: users-db

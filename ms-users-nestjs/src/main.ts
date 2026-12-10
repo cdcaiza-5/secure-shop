@@ -13,6 +13,7 @@ import { AppModule } from './app.module.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions/all-exceptions.filter.js';
 import { MaskingConsoleLogger } from './common/logging/masking-console-logger.js';
 import { readFileSync } from 'node:fs';
+import { parseTrustedProxies } from './config/trusted-proxies.js';
 
 function httpsOptions() {
   if (process.env.MTLS_ENABLED !== 'true') return undefined;
@@ -51,9 +52,9 @@ async function bootstrap() {
    * Solamente confiar en un proxy
    * expresamente configurado.
    */
-  const trustProxy = config.get<string>('TRUST_PROXY');
+  const trustProxy = parseTrustedProxies(config.get<string>('TRUST_PROXY'));
 
-  if (trustProxy) {
+  if (trustProxy.length > 0) {
     app.set('trust proxy', trustProxy);
   }
 

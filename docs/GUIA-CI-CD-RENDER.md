@@ -23,6 +23,7 @@ Introduce los valores en el panel de Render. En las URL, reemplaza los dominios 
 | Frontend | `NEXT_PUBLIC_USERS_API_URL` | `https://secure-shop-users.onrender.com/api/v1` |
 | Usuarios | `CORS_ORIGINS`, `AUTH_FRONTEND_URL` | `https://secure-shop-frontend.onrender.com`, sin barra final, en cada variable |
 | Usuarios | `GOOGLE_REDIRECT_URI` | `https://secure-shop-users.onrender.com/api/v1/auth/google/callback` |
+| Usuarios | `TRUST_PROXY` | `uniquelocal` (confía solo en proxies conectados desde redes privadas de Render) |
 | Usuarios | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Credenciales del cliente OAuth para el entorno desplegado |
 | Usuarios | `GMAIL_SENDER_EMAIL`, `GMAIL_REFRESH_TOKEN` | Correo remitente y token autorizado para enviar con Gmail |
 | Productos | `USER_SERVICE_URL` | `https://secure-shop-users.onrender.com`, sin el sufijo `/api/v1` |
