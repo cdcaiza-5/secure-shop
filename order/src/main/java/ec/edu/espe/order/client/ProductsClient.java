@@ -22,8 +22,10 @@ public class ProductsClient {
 
     private final RestClient client;
 
-    public ProductsClient(@Value("${secureshop.products-service-url}") String baseUrl) {
-        this.client = ServiceClients.create(baseUrl);
+    public ProductsClient(
+            @Value("${secureshop.products-service-url}") String baseUrl,
+            MtlsHttpClientFactory clients) {
+        this.client = clients.create(baseUrl);
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

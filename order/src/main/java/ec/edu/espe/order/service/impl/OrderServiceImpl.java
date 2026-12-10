@@ -4,6 +4,7 @@ import ec.edu.espe.order.client.ProductsClient;
 import ec.edu.espe.order.client.ProductsClient.Product;
 import ec.edu.espe.order.client.UsersClient;
 import ec.edu.espe.order.client.UsersClient.UserSummary;
+import ec.edu.espe.order.confirmation.OrderConfirmationService;
 import ec.edu.espe.order.dto.*;
 import ec.edu.espe.order.entity.Order;
 import ec.edu.espe.order.entity.OrderItem;
@@ -17,11 +18,14 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -45,6 +49,12 @@ public class OrderServiceImpl implements OrderService {
     private final OrderIntegrity integrity;
     private final TransactionTemplate writeTransaction;
     private final TransactionTemplate readTransaction;
+
+    @PersistenceContext
+    private EntityManager entityManager;
+
+    @Autowired(required = false)
+    private OrderConfirmationService confirmations;
 
     public OrderServiceImpl(OrderRepository repository, UsersClient usersClient, ProductsClient productsClient,
                             OrderIntegrity integrity, PlatformTransactionManager transactionManager) {
@@ -102,7 +112,16 @@ public class OrderServiceImpl implements OrderService {
         order.setTotal(sumItems(order));
         order.setIntegritySeal(integrity.sealOrder(order, 0));
 
-        Order saved = writeTransaction.execute(status -> repository.saveAndFlush(order));
+        Order saved = writeTransaction.execute(status -> {
+            setAuditActor(actor);
+            try {
+                Order persisted = repository.saveAndFlush(order);
+                if (confirmations != null) confirmations.createPending(persisted);
+                return persisted;
+            } finally {
+                clearAuditActor();
+            }
+        });
         return toResponse(saved);
     }
 
@@ -125,21 +144,37 @@ public class OrderServiceImpl implements OrderService {
     }
 
     @Override
+    public OrderConfirmationResponse confirmation(Actor actor, UUID id) {
+        return readTransaction.execute(status -> {
+            requireVisibleOrder(actor, id);
+            if (confirmations == null) {
+                throw new BussinessException(HttpStatus.NOT_FOUND, "Confirmaciones no disponibles");
+            }
+            return confirmations.findForOrder(id);
+        });
+    }
+
+    @Override
     public OrderResponse changeStatus(Actor actor, UUID id, UpdateOrderStatusRequest request) {
         OrderStatus next = request.getStatus();
         return writeTransaction.execute(status -> {
-            Order order = requireVisibleOrder(actor, id);
-            if (!actor.isStaff() && !(order.getStatus() == OrderStatus.PENDING && next == OrderStatus.CANCELLED)) {
-                throw new BussinessException(HttpStatus.FORBIDDEN, "Solo puede cancelar sus pedidos pendientes");
+            setAuditActor(actor);
+            try {
+                Order order = requireVisibleOrder(actor, id);
+                if (!actor.isStaff() && !(order.getStatus() == OrderStatus.PENDING && next == OrderStatus.CANCELLED)) {
+                    throw new BussinessException(HttpStatus.FORBIDDEN, "Solo puede cancelar sus pedidos pendientes");
+                }
+                requireIntact(order);
+                if (!order.getStatus().canChangeTo(next)) {
+                    throw new BussinessException(HttpStatus.CONFLICT,
+                            "No se puede cambiar el pedido de " + order.getStatus() + " a " + next);
+                }
+                order.setStatus(next);
+                order.setIntegritySeal(integrity.sealOrder(order, order.getVersion() + 1));
+                return toResponse(repository.saveAndFlush(order));
+            } finally {
+                clearAuditActor();
             }
-            requireIntact(order);
-            if (!order.getStatus().canChangeTo(next)) {
-                throw new BussinessException(HttpStatus.CONFLICT,
-                        "No se puede cambiar el pedido de " + order.getStatus() + " a " + next);
-            }
-            order.setStatus(next);
-            order.setIntegritySeal(integrity.sealOrder(order, order.getVersion() + 1));
-            return toResponse(repository.saveAndFlush(order));
         });
     }
 
@@ -149,13 +184,18 @@ public class OrderServiceImpl implements OrderService {
             throw new BussinessException(HttpStatus.FORBIDDEN, "Solo ADMIN puede eliminar pedidos");
         }
         writeTransaction.executeWithoutResult(status -> {
-            Order order = requireOrder(id);
-            // Volver a sellar un pedido alterado lo "lavaría": quedaría con un HMAC válido
-            // y desaparecería del reporte multibase. Se conserva como evidencia.
-            requireIntact(order);
-            order.setDeletedAt(Instant.now());
-            order.setIntegritySeal(integrity.sealOrder(order, order.getVersion() + 1));
-            repository.saveAndFlush(order);
+            setAuditActor(actor);
+            try {
+                Order order = requireOrder(id);
+                // Volver a sellar un pedido alterado lo "lavaría": quedaría con un HMAC válido
+                // y desaparecería del reporte multibase. Se conserva como evidencia.
+                requireIntact(order);
+                order.setDeletedAt(Instant.now());
+                order.setIntegritySeal(integrity.sealOrder(order, order.getVersion() + 1));
+                repository.saveAndFlush(order);
+            } finally {
+                clearAuditActor();
+            }
         });
     }
 
@@ -218,6 +258,18 @@ public class OrderServiceImpl implements OrderService {
     // ------------------------------------------------------------------
     // Funciones auxiliares
     // ------------------------------------------------------------------
+
+    private void setAuditActor(Actor actor) {
+        if (entityManager == null) return;
+        entityManager.createNativeQuery("SET @app_user_id = ?1")
+                .setParameter(1, actor.userId().toString())
+                .executeUpdate();
+    }
+
+    private void clearAuditActor() {
+        if (entityManager == null) return;
+        entityManager.createNativeQuery("SET @app_user_id = NULL").executeUpdate();
+    }
 
     private record ItemCheck(UUID productId, String sku) {
     }

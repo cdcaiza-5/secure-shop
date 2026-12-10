@@ -67,14 +67,47 @@ CREATE TABLE order_items (
 -- Bitácora escrita únicamente por triggers (la cuenta de la aplicación no
 -- tiene INSERT sobre ella). USER() conserva la cuenta que abrió la sesión.
 CREATE TABLE order_audit (
-    id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    order_id   BINARY(16)      NOT NULL,
-    operation  VARCHAR(10)     NOT NULL,
-    detail     VARCHAR(255)    NULL,
-    db_account VARCHAR(288)    NOT NULL,
-    changed_at DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    order_id    BINARY(16)      NOT NULL,
+    operation   VARCHAR(10)     NOT NULL,
+    detail      VARCHAR(255)    NULL,
+    db_account  VARCHAR(288)    NOT NULL,
+    app_user_id BINARY(16)      NULL COMMENT 'UUID del usuario autenticado en users_db',
+    changed_at  DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     CONSTRAINT pk_order_audit PRIMARY KEY (id),
-    INDEX idx_order_audit_order_id (order_id)
+    INDEX idx_order_audit_order_id (order_id),
+    INDEX idx_order_audit_app_user_id (app_user_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
+
+-- Bandeja de salida de confirmaciones firmadas. La crea orders-service en la
+-- misma transacción del pedido; un proceso aparte la envía por correo.
+CREATE TABLE order_email_confirmations (
+    id                 BINARY(16)     NOT NULL COMMENT 'PK (UUID)',
+    order_id           BINARY(16)     NOT NULL COMMENT 'FK -> orders.id',
+    user_id            BINARY(16)     NOT NULL COMMENT 'UUID del cliente destinatario',
+    total              DECIMAL(12,2)  NOT NULL COMMENT 'Total firmado',
+    payload_json       TEXT           NOT NULL COMMENT 'JSON exacto que se firma',
+    payload_sha256     CHAR(64)       NOT NULL COMMENT 'SHA-256 del payload en hexadecimal',
+    signature          TEXT           NOT NULL COMMENT 'Firma Ed25519 en base64url',
+    signature_algorithm VARCHAR(20)   NOT NULL DEFAULT 'Ed25519',
+    signature_key_id   VARCHAR(64)    NOT NULL,
+    status             VARCHAR(20)    NOT NULL DEFAULT 'PENDING'
+                                     COMMENT 'PENDING, SENDING, SENT, FAILED',
+    attempts           INT            NOT NULL DEFAULT 0,
+    next_attempt_at    DATETIME(6)    NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    provider_message_id VARCHAR(255)  NULL,
+    sent_at            DATETIME(6)    NULL,
+    delivered_at       DATETIME(6)    NULL COMMENT 'Solo con evidencia real de entrega',
+    last_error         VARCHAR(500)   NULL,
+    created_at         DATETIME(6)    NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at         DATETIME(6)    NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CONSTRAINT pk_order_email_confirmations PRIMARY KEY (id),
+    CONSTRAINT uq_order_email_confirmations_order UNIQUE (order_id),
+    CONSTRAINT fk_order_email_confirmations_order FOREIGN KEY (order_id) REFERENCES orders (id)
+        ON UPDATE RESTRICT ON DELETE RESTRICT,
+    CONSTRAINT chk_order_email_confirmations_status
+        CHECK (status IN ('PENDING', 'SENDING', 'SENT', 'FAILED')),
+    INDEX idx_order_email_confirmations_pending (status, next_attempt_at)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
 
 -- Clave compartida con orders-service. Ninguna cuenta de aplicación ni de
@@ -204,8 +237,9 @@ CREATE TRIGGER trg_orders_after_insert
 AFTER INSERT ON orders
 FOR EACH ROW
 BEGIN
-    INSERT INTO order_audit (order_id, operation, detail, db_account)
-    VALUES (NEW.id, 'INSERT', CONCAT('status=', NEW.status), USER());
+    INSERT INTO order_audit (order_id, operation, detail, db_account, app_user_id)
+    VALUES (NEW.id, 'INSERT', CONCAT('status=', NEW.status), USER(),
+            UNHEX(REPLACE(NULLIF(@app_user_id, ''), '-', '')));
 END //
 
 CREATE TRIGGER trg_orders_after_update
@@ -214,11 +248,11 @@ FOR EACH ROW
 BEGIN
     IF NOT (NEW.status <=> OLD.status) OR NOT (NEW.deleted_at <=> OLD.deleted_at)
        OR NOT (NEW.observations <=> OLD.observations) THEN
-        INSERT INTO order_audit (order_id, operation, detail, db_account)
+        INSERT INTO order_audit (order_id, operation, detail, db_account, app_user_id)
         VALUES (NEW.id, 'UPDATE',
                 CONCAT('status=', OLD.status, '->', NEW.status,
                        IF(NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL, ' (eliminado)', '')),
-                USER());
+                USER(), UNHEX(REPLACE(NULLIF(@app_user_id, ''), '-', '')));
     END IF;
 END //
 

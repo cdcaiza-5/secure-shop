@@ -11,10 +11,12 @@ WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --no-create-home app
+    && useradd --system --uid 10002 --no-create-home app
 
 COPY --from=build /app/target/order-0.0.1-SNAPSHOT.jar /app/order.jar
+COPY docker-entrypoint.sh /app/docker-entrypoint.sh
+RUN chmod 0555 /app/docker-entrypoint.sh
 
 USER app
 EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "/app/order.jar"]
+ENTRYPOINT ["/app/docker-entrypoint.sh"]

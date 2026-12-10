@@ -1,0 +1,19 @@
+server:
+  ssl:
+    bundle: orders
+    client-auth: need
+
+spring:
+  ssl:
+    bundle:
+      pem:
+        orders:
+          keystore:
+            certificate: ${TLS_CERT_FILE}
+            private-key: ${TLS_KEY_FILE}
+          truststore:
+            certificate: ${TLS_CA_FILE}
+
+secureshop:
+  mtls:
+    enabled: true

@@ -1,3 +1,10 @@
+logging:
+  structured:
+    format:
+      console: logstash
+    json:
+      customizer: ec.edu.espe.order.logging.SensitiveDataJsonCustomizer
+
 spring:
   application:
     name: order
@@ -23,3 +30,11 @@ secureshop:
   products-service-url: ${PRODUCTS_SERVICE_URL:http://localhost:8000}
   # 64 caracteres hexadecimales; debe coincidir con la clave cargada en order_db.
   integrity-key: ${ORDER_INTEGRITY_KEY}
+  confirmation:
+    private-key: ${ORDER_CONFIRMATION_ED25519_PRIVATE_KEY:}
+    public-key: ${ORDER_CONFIRMATION_ED25519_PUBLIC_KEY:}
+    key-id: ${ORDER_CONFIRMATION_KEY_ID:orders-v1}
+    service-token: ${ORDER_EMAIL_SERVICE_TOKEN:}
+    public-key-url: ${ORDER_CONFIRMATION_PUBLIC_KEY_URL:http://localhost:8088/api/v1/orders/confirmation/public-key}
+    worker-enabled: ${ORDER_CONFIRMATION_WORKER_ENABLED:true}
+    poll-ms: ${ORDER_CONFIRMATION_POLL_MS:15000}

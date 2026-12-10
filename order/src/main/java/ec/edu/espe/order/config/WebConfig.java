@@ -26,7 +26,8 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new AuthenticationInterceptor(usersClient))
-                .addPathPatterns("/api/v1/orders", "/api/v1/orders/**");
+                .addPathPatterns("/api/v1/orders", "/api/v1/orders/**")
+                .excludePathPatterns("/api/v1/orders/confirmation/public-key");
     }
 
     @Override

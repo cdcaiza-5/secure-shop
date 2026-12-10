@@ -6,11 +6,11 @@
 # después de crear MYSQL_USER (que recibe ALL sobre la base) y de aplicar
 # 01-schema.sql.
 #
-#   MYSQL_USER (order_app)  SELECT, INSERT, UPDATE en orders y order_items;
-#                           SELECT en order_audit. Sin DELETE, sin DDL y sin
-#                           acceso a order_integrity_key.
-#   order_reader            Solo SELECT en orders, order_items y order_audit.
-#                           Cuenta para consultas en vivo y reportes.
+#   MYSQL_USER (order_app)  SELECT, INSERT, UPDATE en orders, order_items y
+#                           order_email_confirmations; SELECT en order_audit.
+#                           Sin DELETE, sin DDL y sin acceso a order_integrity_key.
+#   order_reader            Solo SELECT en orders, order_items, order_audit y
+#                           order_email_confirmations. Cuenta para consultas.
 # =====================================================================
 
 if [[ ! "${ORDER_INTEGRITY_KEY:-}" =~ ^[0-9a-fA-F]{64}$ ]]; then
@@ -38,11 +38,13 @@ REVOKE ALL PRIVILEGES ON \`${MYSQL_DATABASE//_/\\_}\`.* FROM '${MYSQL_USER}'@'%'
 GRANT SELECT, INSERT, UPDATE ON \`${MYSQL_DATABASE}\`.orders TO '${MYSQL_USER}'@'%';
 GRANT SELECT, INSERT, UPDATE ON \`${MYSQL_DATABASE}\`.order_items TO '${MYSQL_USER}'@'%';
 GRANT SELECT ON \`${MYSQL_DATABASE}\`.order_audit TO '${MYSQL_USER}'@'%';
+GRANT SELECT, INSERT, UPDATE ON \`${MYSQL_DATABASE}\`.order_email_confirmations TO '${MYSQL_USER}'@'%';
 
 CREATE USER IF NOT EXISTS 'order_reader'@'%' IDENTIFIED BY '${ORDER_DB_READER_PASSWORD}';
 GRANT SELECT ON \`${MYSQL_DATABASE}\`.orders TO 'order_reader'@'%';
 GRANT SELECT ON \`${MYSQL_DATABASE}\`.order_items TO 'order_reader'@'%';
 GRANT SELECT ON \`${MYSQL_DATABASE}\`.order_audit TO 'order_reader'@'%';
+GRANT SELECT ON \`${MYSQL_DATABASE}\`.order_email_confirmations TO 'order_reader'@'%';
 
 FLUSH PRIVILEGES;
 SQL

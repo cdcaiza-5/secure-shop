@@ -2,6 +2,7 @@ package ec.edu.espe.order.controller;
 
 import ec.edu.espe.order.dto.CreateOrderRequest;
 import ec.edu.espe.order.dto.IntegrityReport;
+import ec.edu.espe.order.dto.OrderConfirmationResponse;
 import ec.edu.espe.order.dto.OrderResponse;
 import ec.edu.espe.order.dto.UpdateOrderStatusRequest;
 import ec.edu.espe.order.security.Actor;
@@ -53,6 +54,12 @@ public class OrderController {
     @GetMapping("/{id}")
     public OrderResponse findById(Actor actor, @PathVariable UUID id) {
         return service.findById(actor, id);
+    }
+
+    /** Estado y evidencia del envío de la confirmación firmada. */
+    @GetMapping("/{id}/confirmation")
+    public OrderConfirmationResponse confirmation(Actor actor, @PathVariable UUID id) {
+        return service.confirmation(actor, id);
     }
 
     /** ADMIN/OPERADOR cambian el estado; el propietario solo puede cancelar si está PENDING. */

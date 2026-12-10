@@ -9,3 +9,10 @@ secureshop:
   users-service-url: http://localhost:3001
   products-service-url: http://localhost:8000
   integrity-key: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+  confirmation:
+    private-key: MC4CAQAwBQYDK2VwBCIEIITx06bGsbT36g6fpXWqntJflghG5OCr5gMMvm59vSfN
+    public-key: MCowBQYDK2VwAyEAnYfotAYOgyJ5BCQLwrk3OXW8gQikbRAH9aBz48gVxlc=
+    key-id: test-v1
+    service-token: test-service-token
+    public-key-url: http://localhost:8088/api/v1/orders/confirmation/public-key
+    worker-enabled: false

@@ -2,6 +2,7 @@ package ec.edu.espe.order.service;
 
 import ec.edu.espe.order.dto.CreateOrderRequest;
 import ec.edu.espe.order.dto.IntegrityReport;
+import ec.edu.espe.order.dto.OrderConfirmationResponse;
 import ec.edu.espe.order.dto.OrderResponse;
 import ec.edu.espe.order.dto.UpdateOrderStatusRequest;
 import ec.edu.espe.order.security.Actor;
@@ -18,6 +19,8 @@ public interface OrderService {
     Page<OrderResponse> findMine(Actor actor, Pageable pageable);
 
     OrderResponse findById(Actor actor, UUID id);
+
+    OrderConfirmationResponse confirmation(Actor actor, UUID id);
 
     OrderResponse changeStatus(Actor actor, UUID id, UpdateOrderStatusRequest request);
 

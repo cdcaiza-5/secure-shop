@@ -2,9 +2,12 @@ package ec.edu.espe.order.client;
 
 import ec.edu.espe.order.exception.BussinessException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
+import javax.net.ssl.SSLContext;
+import java.net.http.HttpClient;
 import java.time.Duration;
 
 final class ServiceClients {
@@ -15,6 +18,19 @@ final class ServiceClients {
     static RestClient create(String baseUrl) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(2));
+        factory.setReadTimeout(Duration.ofSeconds(5));
+        return RestClient.builder()
+                .baseUrl(baseUrl.replaceAll("/+$", ""))
+                .requestFactory(factory)
+                .build();
+    }
+
+    static RestClient create(String baseUrl, SSLContext sslContext) {
+        HttpClient httpClient = HttpClient.newBuilder()
+                .sslContext(sslContext)
+                .connectTimeout(Duration.ofSeconds(2))
+                .build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
         factory.setReadTimeout(Duration.ofSeconds(5));
         return RestClient.builder()
                 .baseUrl(baseUrl.replaceAll("/+$", ""))
