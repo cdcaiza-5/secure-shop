@@ -161,7 +161,14 @@ public class OrderServiceImpl implements OrderService {
             setAuditActor(actor);
             try {
                 Order order = requireVisibleOrder(actor, id);
-                if (!actor.isStaff() && !(order.getStatus() == OrderStatus.PENDING && next == OrderStatus.CANCELLED)) {
+                boolean owner = actor.userId().equals(order.getUserId());
+                // Ownership takes precedence over staff privileges: an operator or
+                // administrator cannot approve or complete their own order.
+                if (owner && !(order.getStatus() == OrderStatus.PENDING && next == OrderStatus.CANCELLED)) {
+                    throw new BussinessException(HttpStatus.FORBIDDEN,
+                            "Solo puede cancelar sus pedidos pendientes");
+                }
+                if (!owner && !actor.isStaff()) {
                     throw new BussinessException(HttpStatus.FORBIDDEN, "Solo puede cancelar sus pedidos pendientes");
                 }
                 requireIntact(order);
