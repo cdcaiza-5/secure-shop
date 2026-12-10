@@ -2,6 +2,8 @@ from contextlib import (
     asynccontextmanager,
 )
 
+import logging
+
 import httpx
 
 from fastapi import FastAPI
@@ -13,6 +15,18 @@ from app.api.v1.api import (
 from app.core.config import (
     settings,
 )
+
+from app.core.logging import (
+    configure_logging,
+)
+
+from app.core.tls import (
+    client_ssl_context,
+)
+
+configure_logging()
+
+logger = logging.getLogger(__name__)
 
 from app.db.init_db import (
     init_db,
@@ -28,7 +42,7 @@ async def lifespan(
     app: FastAPI,
 ):
 
-    print("🚀 Iniciando Product Service...")
+    logger.info("🚀 Iniciando Product Service...")
 
     # ========================================
     # Base de datos
@@ -50,13 +64,22 @@ async def lifespan(
         connect=2.0,
     )
 
+    client_options = {
+        "base_url": settings.USER_SERVICE_URL.rstrip("/"),
+        "timeout": timeout,
+        "follow_redirects": False,
+    }
+
+    ssl_context = client_ssl_context()
+
+    if ssl_context is not None:
+        client_options["verify"] = ssl_context
+
     app.state.user_service_client = httpx.AsyncClient(
-        base_url=(settings.USER_SERVICE_URL.rstrip("/")),
-        timeout=timeout,
-        follow_redirects=False,
+        **client_options,
     )
 
-    print("✅ Product Service inicializado")
+    logger.info("✅ Product Service inicializado")
 
     try:
 
@@ -66,7 +89,7 @@ async def lifespan(
 
         await app.state.user_service_client.aclose()
 
-        print("🛑 Product Service detenido")
+        logger.info("🛑 Product Service detenido")
 
 
 app = FastAPI(

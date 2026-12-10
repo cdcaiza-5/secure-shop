@@ -2,6 +2,11 @@ export const usersApiUrl = (process.env.NEXT_PUBLIC_USERS_API_URL || 'http://loc
 const sessionKey = 'secureshop.session';
 
 export type Session = { accessToken: string; user: { username: string; roles: string[] } };
+export class ApiError extends Error {
+    constructor(message: string, readonly status: number, readonly details: Record<string, unknown> = {}) {
+        super(message);
+    }
+}
 export type MenuNode = { id: string; moduloId?: string; estado?: boolean; label: string; nivel: number; icon?: string; url?: string; items?: MenuNode[] };
 export type RoleMenu = { rol: string; imagenUrl: string | null; menu: MenuNode };
 
@@ -22,12 +27,22 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
     const response = await fetch(usersApiUrl + path, { ...options, headers, cache: 'no-store' });
     if (!response.ok) {
-        if (response.status === 401 && !['/auth/login', '/auth/google/complete', '/auth/google/register', '/auth/email-code/verify'].includes(path)) {
+        if (response.status === 401 && ![
+            '/auth/login',
+            '/auth/google/complete',
+            '/auth/google/register',
+            '/auth/email-code/verify',
+            '/auth/email-verification/verify',
+            '/auth/email-verification/resend',
+        ].includes(path)) {
             setSession(null);
             window.location.replace('/auth/login');
         }
         const error = await response.json().catch(() => null);
-        throw new Error(Array.isArray(error?.message) ? error.message.join('. ') : error?.message || `Error HTTP ${response.status}`);
+        const message = Array.isArray(error?.message)
+            ? error.message.join('. ')
+            : error?.message || `Error HTTP ${response.status}`;
+        throw new ApiError(message, response.status, error ?? {});
     }
     return response.status === 204 ? (undefined as T) : response.json();
 }

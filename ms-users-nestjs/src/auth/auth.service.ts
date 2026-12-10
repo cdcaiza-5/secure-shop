@@ -1,4 +1,7 @@
 import {
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   ServiceUnavailableException,
   OnModuleInit,
@@ -19,6 +22,8 @@ import { EmailCodeDto, GoogleCompleteDto, GoogleRegisterDto } from './verificati
 import { UsersService } from '../users/users.service.js';
 import { LoginDto } from './dto/login.dto/login.dto.js';
 import { JwtPayload } from './interfaces/jwt-payload/jwt-payload.interface.js';
+import { personalDataHmac } from '../security/personal-data-crypto.js';
+import { EmailVerificationService } from './email-verification.service.js';
 
 @Injectable()
 export class AuthService implements OnModuleInit {
@@ -31,6 +36,7 @@ export class AuthService implements OnModuleInit {
 
     private readonly configService: ConfigService,
     private readonly gmail: GmailSender,
+    private readonly emailVerification: EmailVerificationService,
     @InjectRepository(AuthChallenge) private readonly challenges: Repository<AuthChallenge>,
     @InjectRepository(User) private readonly users: Repository<User>,
   ) {}
@@ -57,14 +63,69 @@ export class AuthService implements OnModuleInit {
      * contra un hash ficticio.
      */
     const hash = user?.passwordHash ?? this.dummyHash;
-
     const validPassword = await argon2.verify(hash, dto.password);
 
+    if (user?.loginBlockedUntil && user.loginBlockedUntil.getTime() > Date.now()) {
+      throw this.loginDelayed(user.loginBlockedUntil);
+    }
+
     if (!user || !validPassword) {
+      if (user) {
+        const blockedUntil = await this.registerLoginFailure(user.id);
+        if (blockedUntil) throw this.loginDelayed(blockedUntil);
+      }
       throw new UnauthorizedException('Credenciales inválidas');
     }
 
+    await this.clearLoginFailures(user.id);
+    if (!user.emailVerifiedAt) {
+      const verification = await this.emailVerification.start(user);
+      throw new ForbiddenException({
+        code: 'EMAIL_NOT_VERIFIED',
+        message: 'Debes verificar tu correo antes de iniciar sesión',
+        email: user.email,
+        challengeId: verification.challengeId,
+        emailSent: verification.emailSent,
+      });
+    }
+
     return this.afterPrimary(user, true);
+  }
+
+  private loginDelayed(blockedUntil: Date) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((blockedUntil.getTime() - Date.now()) / 1000));
+    return new HttpException({
+      code: 'LOGIN_DELAYED',
+      message: 'Demasiados intentos fallidos. Intenta nuevamente más tarde',
+      retryAfterSeconds,
+    }, HttpStatus.TOO_MANY_REQUESTS);
+  }
+
+  private async registerLoginFailure(userId: string): Promise<Date | null> {
+    return this.users.manager.transaction(async manager => {
+      const user = await manager.findOne(User, {
+        where: { id: userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!user) return null;
+
+      const attempts = user.failedLoginAttempts + 1;
+      const waitMinutes = attempts >= 5 ? 15 : attempts === 4 ? 5 : attempts === 3 ? 1 : 0;
+      user.failedLoginAttempts = attempts;
+      user.lastLoginFailureAt = new Date();
+      user.loginBlockedUntil = waitMinutes
+        ? new Date(Date.now() + waitMinutes * 60_000)
+        : null;
+      await manager.save(user);
+      return user.loginBlockedUntil;
+    });
+  }
+
+  private async clearLoginFailures(userId: string) {
+    await this.users.update(
+      { id: userId, failedLoginAttempts: MoreThan(0) },
+      { failedLoginAttempts: 0, loginBlockedUntil: null, lastLoginFailureAt: null },
+    );
   }
 
   private async afterPrimary(user: User, allowDemo = false) {
@@ -164,12 +225,23 @@ export class AuthService implements OnModuleInit {
     const proof = await this.getChallenge(ticket, 'google-login');
     const sub = String(proof.payload.sub);
     const email = String(proof.payload.email);
-    const linked = await this.users.findOne({ where: { googleSub: sub }, withDeleted: true });
+    const linked = await this.users.findOne({
+      where: { googleSubHmac: personalDataHmac(sub, 'googleSub') },
+      withDeleted: true,
+    });
     if (linked?.estado && !linked.fechaEliminacion) {
       await this.consume(proof);
+      if (!linked.emailVerifiedAt) {
+        linked.emailVerifiedAt = new Date();
+        await this.users.save(linked);
+      }
+      await this.clearLoginFailures(linked.id);
       return this.afterPrimary(linked);
     }
-    if (linked || await this.users.exists({ where: { email }, withDeleted: true })) {
+    if (linked || await this.users.exists({
+      where: { emailHmac: personalDataHmac(email, 'email') },
+      withDeleted: true,
+    })) {
       await this.consume(proof);
       throw new UnauthorizedException('Ese correo ya está registrado. Usa el método de acceso de tu cuenta existente.');
     }

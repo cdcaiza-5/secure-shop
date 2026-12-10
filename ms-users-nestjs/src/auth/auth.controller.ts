@@ -19,10 +19,16 @@ import { Public } from './decorators/public/public.decorator.js';
 import { LoginDto } from './dto/login.dto/login.dto.js';
 import { CurrentUser } from './decorators/current-user/current-user.decorator.js';
 import type { AuthenticatedUser } from './interfaces/authenticated-user/authenticated-user.interface.js';
+import { EmailVerificationService } from './email-verification.service.js';
+import { ResendEmailVerificationDto } from './email-verification.dto.js';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService, private readonly config: ConfigService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly config: ConfigService,
+    private readonly emailVerification: EmailVerificationService,
+  ) {}
 
   @Public()
   @Get('google')
@@ -82,6 +88,22 @@ export class AuthController {
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   verifyEmail(@Body() dto: EmailCodeDto) {
     return this.authService.verifyEmail(dto);
+  }
+
+  @Public()
+  @Post('email-verification/verify')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  verifyEmailOwnership(@Body() dto: EmailCodeDto) {
+    return this.emailVerification.verify(dto);
+  }
+
+  @Public()
+  @Post('email-verification/resend')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  resendEmailVerification(@Body() dto: ResendEmailVerificationDto) {
+    return this.emailVerification.resend(dto.email);
   }
 
   /*

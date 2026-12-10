@@ -49,8 +49,11 @@ export class UsersController {
   create(
     @Body()
     dto: CreateUserDto,
+
+    @CurrentUser()
+    user: AuthenticatedUser,
   ) {
-    return this.usersService.create(dto);
+    return this.usersService.create(dto, user);
   }
 
   @Post('username-preview')
@@ -128,8 +131,11 @@ export class UsersController {
 
     @Body()
     dto: UpdateUserDto,
+
+    @CurrentUser()
+    user: AuthenticatedUser,
   ) {
-    return this.usersService.update(id, dto);
+    return this.usersService.update(id, dto, user);
   }
 
   @Patch(':id/password')
@@ -138,8 +144,11 @@ export class UsersController {
   @HttpCode(HttpStatus.NO_CONTENT)
   resetPassword(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+
+    @CurrentUser()
+    user: AuthenticatedUser,
   ) {
-    return this.usersService.resetPassword(id);
+    return this.usersService.resetPassword(id, user);
   }
 
   @Delete(':id')
@@ -153,7 +162,10 @@ export class UsersController {
       }),
     )
     id: string,
+
+    @CurrentUser()
+    user: AuthenticatedUser,
   ): Promise<void> {
-    await this.usersService.remove(id);
+    await this.usersService.remove(id, user);
   }
 }

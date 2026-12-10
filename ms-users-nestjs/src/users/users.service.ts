@@ -23,6 +23,10 @@ import { User } from './entities/user.entity.js';
 import { Role } from '../roles/entities/role.entity.js';
 import { UserRole } from '../user-roles/entities/user-role.entity.js';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto/pagination-query.dto.js';
+import { AuditActor, AuditService } from '../audit/audit.service.js';
+import { userAuditSnapshot } from '../audit/audit-snapshot.js';
+import { EmailVerificationService } from '../auth/email-verification.service.js';
+import { personalDataHmac } from '../security/personal-data-crypto.js';
 
 function isUniqueViolation(error: unknown): boolean {
   if (!(error instanceof QueryFailedError)) {
@@ -70,17 +74,25 @@ export class UsersService {
     private readonly usersRepository: Repository<User>,
     private readonly gmail: GmailSender,
     private readonly notices: UserNotices,
+    private readonly audit: AuditService,
+    private readonly emailVerification: EmailVerificationService,
   ) {}
 
   async register({ password, confirmPassword, ...data }: RegisterUserDto) {
     if (password !== confirmPassword) throw new BadRequestException('Las contraseñas no coinciden');
     if (password === data.cedula) throw new BadRequestException('La contraseña debe ser distinta de la cédula');
     const user = await this.persistNewUser(data, password, { rol: 'CLIENTE' });
-    return { username: user.username };
+    const verification = await this.emailVerification.start(user);
+    return {
+      username: user.username,
+      requiresEmailVerification: true as const,
+      challengeId: verification.challengeId,
+      emailSent: verification.emailSent,
+    };
   }
 
-  async create({ roleId, ...data }: CreateUserDto): Promise<User> {
-    return this.persistNewUser(data, data.cedula, roleId ? { id: roleId } : undefined);
+  async create({ roleId, ...data }: CreateUserDto, actor: AuditActor): Promise<User> {
+    return this.persistNewUser(data, data.cedula, roleId ? { id: roleId } : undefined, undefined, actor);
   }
 
   registerWithGoogle(data: Omit<CreateUserDto, 'roleId' | 'estado'>, sub: string, ticket: string) {
@@ -92,6 +104,7 @@ export class UsersService {
     password: string,
     roleFilter?: { id: string } | { rol: string },
     google?: { sub: string; ticket: string },
+    actor?: AuditActor,
   ): Promise<User> {
     const base = usernameBase(data.nombres, data.apellidos);
     const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
@@ -115,10 +128,28 @@ export class UsersService {
           }
           const users = manager.getRepository(User);
           const username = await availableUsername(users, base);
-          const { id } = await users.save(users.create({ ...data, username, passwordHash, googleSub: google?.sub }));
+          const { id } = await users.save(users.create({
+            ...data,
+            username,
+            passwordHash,
+            googleSub: google?.sub,
+            emailVerifiedAt: google ? new Date() : null,
+          }));
           if (role) await manager.insert(UserRole, { userId: id, roleId: role.id });
           await this.notices.enqueue(manager, data.email, google ? 'Cuenta creada con Google' : 'Cuenta creada');
-          return users.findOneOrFail({ where: { id }, relations: { userRoles: { role: true } } });
+          const created = await users.findOneOrFail({
+            where: { id }, relations: { userRoles: { role: true } },
+          });
+          if (actor) {
+            await this.audit.record(manager, {
+              actor,
+              action: 'CREATE',
+              entityType: 'User',
+              entityId: id,
+              after: userAuditSnapshot(created),
+            });
+          }
+          return created;
         });
       } catch (error) {
         if (error instanceof QueryFailedError &&
@@ -151,6 +182,14 @@ export class UsersService {
     return { username, nombres, apellidos, email, telefono, fechaNacimiento, avatar };
   }
 
+  async findNotificationEmail(id: string): Promise<string | null> {
+    const user = await this.usersRepository.findOne({
+      where: { id, estado: true, fechaEliminacion: IsNull() },
+      select: { id: true, email: true },
+    });
+    return user?.email ?? null;
+  }
+
   async getAvatar(id: string) {
     const user = await this.usersRepository.createQueryBuilder('usuario')
       .select(['usuario.id', 'usuario.avatar'])
@@ -161,6 +200,7 @@ export class UsersService {
   }
 
   async updateProfile(id: string, dto: UpdateProfileDto) {
+    let emailChanged = false;
     try {
       await this.usersRepository.manager.transaction(async manager => {
         const users = manager.getRepository(User);
@@ -169,14 +209,22 @@ export class UsersService {
         if (!user) throw new NotFoundException('Usuario no encontrado');
         const changes = Object.entries(dto).filter(([key, value]) => value !== undefined && user[key as keyof User] !== value);
         if (!changes.length) return;
-        await users.update(id, Object.fromEntries(changes) as UpdateProfileDto);
-        const event = dto.email && dto.email !== user.email ? 'Correo de la cuenta actualizado' : 'Perfil actualizado';
+        emailChanged = Boolean(dto.email && dto.email !== user.email);
+        await users.update(id, this.withPersonalDataHashes({
+          ...Object.fromEntries(changes),
+          ...(emailChanged ? { emailVerifiedAt: null } : {}),
+        }) as UpdateProfileDto);
+        const event = emailChanged ? 'Correo de la cuenta actualizado' : 'Perfil actualizado';
         await this.notices.enqueue(manager, user.email, event);
-        if (dto.email && dto.email !== user.email) await this.notices.enqueue(manager, dto.email, event);
+        if (emailChanged) await this.notices.enqueue(manager, dto.email!, event);
       });
     } catch (error) {
       if (isUniqueViolation(error)) throw new ConflictException('El correo o teléfono ya está en uso');
       throw error;
+    }
+    if (emailChanged) {
+      const user = await this.usersRepository.findOneBy({ id });
+      if (user) await this.emailVerification.start(user);
     }
     return this.getProfile(id);
   }
@@ -235,7 +283,7 @@ export class UsersService {
   async findByCedula(cedula: string): Promise<User> {
     const user = await this.usersRepository.findOne({
       where: {
-        cedula,
+        cedulaHmac: personalDataHmac(cedula, 'cedula'),
       },
 
       relations: {
@@ -260,22 +308,37 @@ export class UsersService {
     });
   }
 
-  async update(id: string, dto: UpdateUserDto): Promise<User> {
+  async update(id: string, dto: UpdateUserDto, actor: AuditActor): Promise<User> {
+    let emailChanged = false;
     try {
       await this.usersRepository.manager.transaction(async manager => {
         const users = manager.getRepository(User);
         const user = await users.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
         if (!user) throw new NotFoundException('Usuario no encontrado');
+        const before = userAuditSnapshot(user);
         const changes = Object.entries(dto).filter(([key, value]) => value !== undefined && user[key as keyof User] !== value);
         if (!changes.length) return;
-        await users.update(id, Object.fromEntries(changes) as UpdateUserDto);
+        emailChanged = Boolean(dto.email && dto.email !== user.email);
+        await users.update(id, this.withPersonalDataHashes({
+          ...Object.fromEntries(changes),
+          ...(emailChanged ? { emailVerifiedAt: null } : {}),
+        }) as UpdateUserDto);
+        const after = { ...before, ...Object.fromEntries(changes) };
         const event = dto.estado !== undefined && dto.estado !== user.estado
           ? (dto.estado ? 'Cuenta activada' : 'Cuenta desactivada')
-          : dto.email && dto.email !== user.email ? 'Correo de la cuenta actualizado' : 'Datos de la cuenta actualizados';
+          : emailChanged ? 'Correo de la cuenta actualizado' : 'Datos de la cuenta actualizados';
         await this.notices.enqueue(manager, user.email, event);
         if (dto.email && dto.email !== user.email) await this.notices.enqueue(manager, dto.email, 'Correo de la cuenta actualizado');
+        await this.audit.record(manager, {
+          actor, action: 'UPDATE', entityType: 'User', entityId: id, before, after,
+        });
       });
-      return this.findOne(id);
+      const updated = await this.findOne(id);
+      if (emailChanged) {
+        const user = await this.usersRepository.findOneBy({ id });
+        if (user) await this.emailVerification.start(user);
+      }
+      return updated;
     } catch (error) {
       if (isUniqueViolation(error)) {
         throw new ConflictException(
@@ -301,7 +364,13 @@ export class UsersService {
     const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
     await this.usersRepository.manager.transaction(async manager => {
       const result = await manager.update(User,
-        { id, estado: true, fechaEliminacion: IsNull(), passwordHash: user.passwordHash, email: user.email },
+        {
+          id,
+          estado: true,
+          fechaEliminacion: IsNull(),
+          passwordHash: user.passwordHash,
+          tokenVersion: user.tokenVersion,
+        },
         { passwordHash, tokenVersion: () => '"token_version" + 1' },
       );
       if (!result.affected) throw new ConflictException('La cuenta cambió durante la operación. Intenta nuevamente.');
@@ -309,7 +378,7 @@ export class UsersService {
     });
   }
 
-  async resetPassword(id: string): Promise<void> {
+  async resetPassword(id: string, actor: AuditActor): Promise<void> {
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#%+=?_*-';
     let password: string;
     do {
@@ -327,16 +396,33 @@ export class UsersService {
       if (!user) throw new NotFoundException('Usuario no encontrado');
       await users.update(id, { passwordHash, tokenVersion: () => '"token_version" + 1' });
       await this.gmail.sendResetPassword(user.email, password);
+      await this.audit.record(manager, {
+        actor,
+        action: 'PASSWORD_RESET',
+        entityType: 'User',
+        entityId: id,
+        before: { email: user.email },
+        after: { email: user.email, passwordChanged: true, sessionsRevoked: true },
+      });
     });
   }
 
-  async remove(id: string): Promise<void> {
+  async remove(id: string, actor: AuditActor): Promise<void> {
     await this.usersRepository.manager.transaction(async manager => {
       const users = manager.getRepository(User);
       const user = await users.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!user) throw new NotFoundException('Usuario no encontrado');
+      const before = userAuditSnapshot(user);
       await users.softDelete(id);
       await this.notices.enqueue(manager, user.email, 'Cuenta eliminada');
+      await this.audit.record(manager, {
+        actor,
+        action: 'DELETE',
+        entityType: 'User',
+        entityId: id,
+        before,
+        after: { ...before, estado: false },
+      });
     });
   }
 
@@ -357,15 +443,14 @@ export class UsersService {
         .addSelect('user.passwordHash')
 
         .where(
-          `
-        (
-          LOWER(user.username) = :identifier
-          OR
-          LOWER(user.email) = :identifier
-        )
-      `,
+          `(
+            LOWER(user.username) = :identifier
+            OR
+            user.emailHmac = :emailHmac
+          )`,
           {
             identifier: normalized,
+            emailHmac: personalDataHmac(normalized, 'email'),
           },
         )
 
@@ -417,6 +502,14 @@ export class UsersService {
       .andWhere('user.fechaEliminacion IS NULL')
 
       .getOne();
+  }
+
+  private withPersonalDataHashes<T extends Record<string, unknown>>(changes: T): T {
+    const result: Record<string, unknown> = { ...changes };
+    if (typeof changes.cedula === 'string') result.cedulaHmac = personalDataHmac(changes.cedula, 'cedula');
+    if (typeof changes.email === 'string') result.emailHmac = personalDataHmac(changes.email, 'email');
+    if (typeof changes.telefono === 'string') result.telefonoHmac = personalDataHmac(changes.telefono, 'telefono');
+    return result as T;
   }
 
   async incrementTokenVersion(userId: string): Promise<void> {

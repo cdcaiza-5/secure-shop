@@ -8,7 +8,7 @@ import { NewUserFields } from '@/lib/new-user-fields';
 import { Messages } from 'primereact/messages';
 import { BusyDialog, Notices, validateForm } from '@/lib/feedback';
 import { PasswordField } from '@/lib/password-field';
-import { api, getSession, Session, setSession, usersApiUrl } from '@/lib/users-api';
+import { api, ApiError, getSession, Session, setSession, usersApiUrl } from '@/lib/users-api';
 
 type LoginResult = Session | { requiresEmailCode: true; challengeId: string; method?: 'email' | 'demo' } | { requiresGoogleRegistration: true; email: string };
 
@@ -21,6 +21,7 @@ export default function LoginPage() {
     const [challengeId, setChallengeId] = useState<string | null>(null);
     const [googleTicket, setGoogleTicket] = useState<string | null>(null);
     const [googleEmail, setGoogleEmail] = useState('');
+    const [verification, setVerification] = useState<{ email: string; challengeId: string; emailSent: boolean } | null>(null);
 
     const accept = useCallback((result: LoginResult) => {
         if ('requiresEmailCode' in result) {
@@ -73,13 +74,35 @@ export default function LoginPage() {
         setBusy(true);
         setError('');
         try {
+            if (verification) {
+                await api('/auth/email-verification/verify', {
+                    method: 'POST',
+                    body: JSON.stringify({ challengeId: verification.challengeId, code: form.get('code') }),
+                });
+                setVerification(null);
+                messages.current?.show({
+                    severity: 'success',
+                    summary: 'Correo verificado',
+                    detail: 'Ya puedes iniciar sesión con tu cuenta.',
+                });
+                return;
+            }
             const path = challengeId ? '/auth/email-code/verify' : googleEmail ? '/auth/google/register' : '/auth/login';
             const input = challengeId ? { challengeId, code: form.get('code') }
                 : googleEmail ? { ...Object.fromEntries(form), ticket: googleTicket }
                 : { identifier: form.get('identifier'), password: form.get('password') };
             accept(await api<LoginResult>(path, { method: 'POST', body: JSON.stringify(input) }));
         } catch (failure) {
-            setError((failure as Error).message);
+            if (failure instanceof ApiError && failure.details.code === 'EMAIL_NOT_VERIFIED') {
+                setVerification({
+                    email: String(failure.details.email ?? ''),
+                    challengeId: String(failure.details.challengeId ?? ''),
+                    emailSent: failure.details.emailSent !== false,
+                });
+                setError('');
+            } else {
+                setError((failure as Error).message);
+            }
         } finally {
             setBusy(false);
         }
@@ -92,7 +115,17 @@ export default function LoginPage() {
                 <h1 className="mt-0 mb-2">SecureShop</h1>
                 <Messages ref={messages} />
                 <Notices text={error} />
-                {challengeId ? (
+                {verification ? (
+                    <>
+                        <Notices severity={verification.emailSent ? 'info' : 'warn'}
+                            text={verification.emailSent
+                                ? `Enviamos un código de seis dígitos a ${verification.email}. Vence en cinco minutos.`
+                                : 'Tu cuenta está pendiente de verificación, pero el correo no está disponible. Contacta al administrador.'} />
+                        <label htmlFor="verification-code">Código de verificación</label>
+                        <InputText id="verification-code" name="code" inputMode="numeric" autoComplete="one-time-code"
+                            pattern="[0-9]{6}" maxLength={6} icon="key" required />
+                    </>
+                ) : challengeId ? (
                     <>
                         <Notices severity="info" text={demoCodeRequired
                             ? 'Ingresa el código de acceso de seis dígitos de las cuentas de demostración.'
@@ -114,10 +147,12 @@ export default function LoginPage() {
                         <PasswordField inputId="password" name="password" autoComplete="current-password" required />
                     </>
                 )}
-                <Button icon={challengeId ? 'pi pi-check' : googleEmail ? 'pi pi-user-plus' : 'pi pi-sign-in'}
-                    label={challengeId ? 'Verificar código' : googleEmail ? 'Crear cuenta con Google' : 'Iniciar sesión'} type="submit" loading={busy} />
-                {challengeId || googleTicket ? (
+                <Button icon={verification || challengeId ? 'pi pi-check' : googleEmail ? 'pi pi-user-plus' : 'pi pi-sign-in'}
+                    label={verification ? 'Verificar correo' : challengeId ? 'Verificar código' : googleEmail ? 'Crear cuenta con Google' : 'Iniciar sesión'}
+                    type="submit" loading={busy} />
+                {verification || challengeId || googleTicket ? (
                     <Button icon="pi pi-arrow-left" label="Volver al inicio" type="button" text disabled={busy} onClick={() => {
+                        setVerification(null);
                         setChallengeId(null);
                         setGoogleTicket(null);
                         setGoogleEmail('');
@@ -127,7 +162,7 @@ export default function LoginPage() {
                     <Button icon="pi pi-google" label="Continuar con Google" type="button" outlined disabled={busy}
                         onClick={() => window.location.assign(usersApiUrl + '/auth/google')} />
                 )}
-                {!challengeId && !googleTicket && (
+                {!verification && !challengeId && !googleTicket && (
                     <Button icon="pi pi-user-plus" label="Crear cuenta" type="button" text disabled={busy}
                         onClick={() => router.push('/auth/register')} />
                 )}

@@ -1,5 +1,9 @@
 from decimal import Decimal
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -171,7 +175,7 @@ def seed_categories(
 
     categories: dict[str, Category] = {}
 
-    print("📂 Registrando categorías...")
+    logger.info("📂 Registrando categorías...")
 
     for item in CATEGORIES:
 
@@ -191,7 +195,7 @@ def seed_categories(
 
             db.flush()
 
-            print(
+            logger.info(
                 f"   ✅ Categoría creada: "
                 f"{category.codigo} - "
                 f"{category.nombre}"
@@ -199,7 +203,7 @@ def seed_categories(
 
         else:
 
-            print(
+            logger.info(
                 f"   ℹ️ Categoría existente: "
                 f"{category.codigo}"
             )
@@ -221,7 +225,7 @@ def seed_products(
 
     products: dict[str, Product] = {}
 
-    print("📦 Registrando productos...")
+    logger.info("📦 Registrando productos...")
 
     for item in PRODUCTS:
 
@@ -241,7 +245,7 @@ def seed_products(
 
             db.flush()
 
-            print(
+            logger.info(
                 f"   ✅ Producto creado: "
                 f"{product.sku} - "
                 f"{product.nombre}"
@@ -249,7 +253,7 @@ def seed_products(
 
         else:
 
-            print(
+            logger.info(
                 f"   ℹ️ Producto existente: "
                 f"{product.sku}"
             )
@@ -271,7 +275,7 @@ def seed_product_categories(
     categories: dict[str, Category],
 ) -> None:
 
-    print(
+    logger.info(
         "🔗 Registrando relaciones "
         "producto-categoría..."
     )
@@ -294,7 +298,7 @@ def seed_product_categories(
 
         if product is None:
 
-            print(
+            logger.info(
                 f"   ⚠️ Producto no encontrado: "
                 f"{sku}"
             )
@@ -303,7 +307,7 @@ def seed_product_categories(
 
         if category is None:
 
-            print(
+            logger.info(
                 f"   ⚠️ Categoría no encontrada: "
                 f"{category_code}"
             )
@@ -342,7 +346,7 @@ def seed_product_categories(
                 product_category
             )
 
-            print(
+            logger.info(
                 f"   ✅ {product.sku} "
                 f"→ {category.codigo}"
             )
@@ -357,7 +361,7 @@ def seed_product_categories(
                     True
                 )
 
-                print(
+                logger.info(
                     f"   ♻️ Relación reactivada: "
                     f"{product.sku} "
                     f"→ {category.codigo}"
@@ -365,7 +369,7 @@ def seed_product_categories(
 
             else:
 
-                print(
+                logger.info(
                     f"   ℹ️ Relación existente: "
                     f"{product.sku} "
                     f"→ {category.codigo}"
@@ -384,16 +388,16 @@ def seed_database() -> None:
 
     try:
 
-        print(
+        logger.info(
             "\n"
             "======================================"
         )
 
-        print(
+        logger.info(
             "🌱 Iniciando siembra de Product Service"
         )
 
-        print(
+        logger.info(
             "======================================"
         )
 
@@ -411,30 +415,30 @@ def seed_database() -> None:
             categories,
         )
 
-        print(
+        logger.info(
             "======================================"
         )
 
-        print(
+        logger.info(
             "✅ Siembra completada correctamente"
         )
 
-        print(
+        logger.info(
             f"📂 Categorías: "
             f"{len(categories)}"
         )
 
-        print(
+        logger.info(
             f"📦 Productos: "
             f"{len(products)}"
         )
 
-        print(
+        logger.info(
             f"🔗 Relaciones configuradas: "
             f"{len(PRODUCT_CATEGORIES)}"
         )
 
-        print(
+        logger.info(
             "======================================"
             "\n"
         )
@@ -443,11 +447,11 @@ def seed_database() -> None:
 
         db.rollback()
 
-        print(
+        logger.info(
             "❌ Error durante la siembra"
         )
 
-        print(
+        logger.info(
             str(error)
         )
 

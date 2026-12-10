@@ -26,6 +26,14 @@ class Settings(BaseSettings):
     DB_USER: str
     DB_PASSWORD: str
 
+    DB_SSLMODE: str = "prefer"
+    DB_SSLROOTCERT: str | None = None
+
+    MTLS_ENABLED: bool = False
+    TLS_CERT_FILE: str | None = None
+    TLS_KEY_FILE: str | None = None
+    TLS_CA_FILE: str | None = None
+
     # ==========================================
     # User Service
     # ==========================================

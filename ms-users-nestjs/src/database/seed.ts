@@ -23,6 +23,8 @@ import {
   User,
 } from '../users/entities/user.entity.js';
 
+import { personalDataHmac } from '../security/personal-data-crypto.js';
+
 import {
   Role,
 } from '../roles/entities/role.entity.js';
@@ -234,8 +236,8 @@ async function findExistingUser(
       where: [
 
         {
-          cedula:
-            data.cedula,
+          cedulaHmac:
+            personalDataHmac(data.cedula, 'cedula'),
         },
 
         {
@@ -244,13 +246,13 @@ async function findExistingUser(
         },
 
         {
-          email:
-            data.email,
+          emailHmac:
+            personalDataHmac(data.email, 'email'),
         },
 
         {
-          telefono:
-            data.telefono,
+          telefonoHmac:
+            personalDataHmac(data.telefono, 'telefono'),
         },
       ],
 
@@ -314,10 +316,7 @@ async function findExistingUser(
       logger.error(
         [
           `ID=${user.id}`,
-          `cedula=${user.cedula}`,
           `username=${user.username}`,
-          `email=${user.email}`,
-          `telefono=${user.telefono}`,
         ].join(' | '),
       );
     }
@@ -434,6 +433,9 @@ async function createOrUpdateUser(
     user.estado =
       data.estado;
 
+    user.emailVerifiedAt =
+      new Date();
+
     user.demoSeedAccount = true;
 
     /*
@@ -480,6 +482,7 @@ async function createOrUpdateUser(
 
       passwordHash,
       demoSeedAccount: true,
+      emailVerifiedAt: new Date(),
 
       estado:
         data.estado,
@@ -666,11 +669,20 @@ async function seed(): Promise<void> {
       let marked = 0;
       for (const data of usersSeed) {
         const candidate = await userRepository.createQueryBuilder('user').addSelect('user.passwordHash')
-          .where({ username: data.username, cedula: data.cedula, email: data.email, demoSeedAccount: false }).getOne();
+          .where({
+            username: data.username,
+            cedulaHmac: personalDataHmac(data.cedula, 'cedula'),
+            emailHmac: personalDataHmac(data.email, 'email'),
+            demoSeedAccount: false,
+          }).getOne();
         if (!candidate || !(await argon2.verify(candidate.passwordHash, data.password))) continue;
         const result = await userRepository.update({
-          id: candidate.id, username: data.username, cedula: data.cedula, email: data.email,
-          passwordHash: candidate.passwordHash, demoSeedAccount: false,
+          id: candidate.id,
+          username: data.username,
+          cedulaHmac: personalDataHmac(data.cedula, 'cedula'),
+          emailHmac: personalDataHmac(data.email, 'email'),
+          passwordHash: candidate.passwordHash,
+          demoSeedAccount: false,
         }, { demoSeedAccount: true });
         marked += result.affected ?? 0;
       }

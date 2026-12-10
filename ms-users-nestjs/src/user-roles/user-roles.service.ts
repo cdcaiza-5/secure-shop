@@ -18,6 +18,7 @@ import { CreateUserRoleDto } from './dto/create-user-role.dto.js';
 import { User } from '../users/entities/user.entity.js';
 import { UserNotices } from '../users/user-notices.service.js';
 import { UserRole } from './entities/user-role.entity.js';
+import { AuditActor, AuditService } from '../audit/audit.service.js';
 
 @Injectable()
 export class UserRolesService {
@@ -29,9 +30,10 @@ export class UserRolesService {
 
     private readonly rolesService: RolesService,
     private readonly notices: UserNotices,
+    private readonly audit: AuditService,
   ) {}
 
-  async create(dto: CreateUserRoleDto) {
+  async create(dto: CreateUserRoleDto, actor: AuditActor) {
     const [userExists, roleExists] = await Promise.all([
       this.usersService.exists(dto.userId),
 
@@ -53,7 +55,15 @@ export class UserRolesService {
         const email = await this.userEmail(manager, dto.userId);
         await manager.insert(UserRole, relation);
         await this.notices.enqueue(manager, email, 'Rol asignado a tu cuenta');
-        return manager.findOneByOrFail(UserRole, { userId: dto.userId, roleId: dto.roleId });
+        const created = await manager.findOneByOrFail(UserRole, { userId: dto.userId, roleId: dto.roleId });
+        await this.audit.record(manager, {
+          actor,
+          action: 'ROLE_ASSIGN',
+          entityType: 'UserRole',
+          entityId: `${dto.userId}:${dto.roleId}`,
+          after: { userId: dto.userId, roleId: dto.roleId, estado: created.estado },
+        });
+        return created;
       });
     } catch (error) {
       if (
@@ -93,7 +103,7 @@ export class UserRolesService {
     });
   }
 
-  async update(userId: string, roleId: string, dto: UpdateUserRoleDto): Promise<void> {
+  async update(userId: string, roleId: string, dto: UpdateUserRoleDto, actor: AuditActor): Promise<void> {
     if (!(await this.rolesService.exists(dto.roleId))) {
       throw new NotFoundException('Rol no encontrado');
     }
@@ -103,8 +113,17 @@ export class UserRolesService {
         const previous = await manager.findOneBy(UserRole, { userId, roleId });
         if (!previous) throw new NotFoundException('La asignación usuario-rol no existe');
         if (previous.roleId === dto.roleId && previous.estado === dto.estado) return;
+        const before = { userId: previous.userId, roleId: previous.roleId, estado: previous.estado };
         await manager.update(UserRole, { userId, roleId }, dto);
         await this.notices.enqueue(manager, email, 'Asignación de rol actualizada');
+        await this.audit.record(manager, {
+          actor,
+          action: 'ROLE_UPDATE',
+          entityType: 'UserRole',
+          entityId: `${userId}:${roleId}`,
+          before,
+          after: { userId, roleId: dto.roleId, estado: dto.estado },
+        });
       });
     } catch (error) {
       if (error instanceof QueryFailedError && (error.driverError as { code?: string }).code === '23505') {
@@ -114,12 +133,19 @@ export class UserRolesService {
     }
   }
 
-  async remove(userId: string, roleId: string): Promise<void> {
+  async remove(userId: string, roleId: string, actor: AuditActor): Promise<void> {
     await this.userRolesRepository.manager.transaction(async manager => {
       const email = await this.userEmail(manager, userId);
       const result = await manager.delete(UserRole, { userId, roleId });
       if (!result.affected) throw new NotFoundException('La asignación usuario-rol no existe');
       await this.notices.enqueue(manager, email, 'Rol retirado de tu cuenta');
+      await this.audit.record(manager, {
+        actor,
+        action: 'ROLE_REMOVE',
+        entityType: 'UserRole',
+        entityId: `${userId}:${roleId}`,
+        before: { userId, roleId },
+      });
     });
   }
 

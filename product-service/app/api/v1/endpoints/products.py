@@ -63,7 +63,7 @@ router = APIRouter(
 )
 def create_product_endpoint(
     payload: ProductCreate,
-    _current_user: AuthenticatedUser = Depends(require_roles(*PRODUCT_WRITE_ROLES)),
+    current_user: AuthenticatedUser = Depends(require_roles(*PRODUCT_WRITE_ROLES)),
     db: Session = Depends(get_db),
 ):
 
@@ -72,6 +72,7 @@ def create_product_endpoint(
         return create_product(
             db,
             payload,
+            current_user,
         )
 
     except IntegrityError:
@@ -161,7 +162,7 @@ def get_product_endpoint(
 def update_product_endpoint(
     product_id: UUID,
     payload: ProductUpdate,
-    _current_user: AuthenticatedUser = Depends(require_roles(*PRODUCT_WRITE_ROLES)),
+    current_user: AuthenticatedUser = Depends(require_roles(*PRODUCT_WRITE_ROLES)),
     db: Session = Depends(get_db),
 ):
 
@@ -183,6 +184,7 @@ def update_product_endpoint(
             db,
             db_obj,
             payload,
+            current_user,
         )
 
     except IntegrityError:
@@ -207,7 +209,7 @@ def update_product_endpoint(
 )
 def delete_product_endpoint(
     product_id: UUID,
-    _current_user: AuthenticatedUser = Depends(require_roles(*ADMIN_ONLY)),
+    current_user: AuthenticatedUser = Depends(require_roles(*ADMIN_ONLY)),
     db: Session = Depends(get_db),
 ):
 
@@ -226,4 +228,5 @@ def delete_product_endpoint(
     return delete_product(
         db,
         db_obj,
+        current_user,
     )

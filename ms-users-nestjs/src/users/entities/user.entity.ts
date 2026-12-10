@@ -2,7 +2,8 @@ import { Exclude } from 'class-transformer';
 import type { Relation } from 'typeorm';
 
 import {
-  Check,
+  BeforeInsert,
+  BeforeUpdate,
   Column,
   CreateDateColumn,
   DeleteDateColumn,
@@ -15,49 +16,46 @@ import {
 } from 'typeorm';
 
 import { UserRole } from '../../user-roles/entities/user-role.entity.js';
+import { personalDataHmac, personalDataTransformer } from '../../security/personal-data-crypto.js';
 
 @Entity({
   name: 'users',
 })
-@Check('CHK_users_cedula', `"cedula" ~ '^[0-9]{10}$'`)
-@Index('UQ_users_cedula', ['cedula'], {
-  unique: true,
-})
 @Index('UQ_users_username', ['username'], {
   unique: true,
 })
-@Index('UQ_users_email', ['email'], {
+@Index('UQ_users_cedula_hmac', ['cedulaHmac'], {
   unique: true,
 })
-@Index('UQ_users_telefono', ['telefono'], {
+@Index('UQ_users_email_hmac', ['emailHmac'], {
   unique: true,
 })
-@Check('CHK_users_telefono', `"telefono" ~ '^[0-9]{10}$'`)
+@Index('UQ_users_telefono_hmac', ['telefonoHmac'], {
+  unique: true,
+})
+@Index('UQ_users_google_sub_hmac', ['googleSubHmac'], {
+  unique: true,
+})
 export class User {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
-  @Column({
-    type: 'varchar',
-    length: 10,
-  })
+  @Column({ type: 'text', transformer: personalDataTransformer('cedula') })
   cedula!: string;
 
-  @Column({
-    type: 'varchar',
-    length: 100,
-  })
+  @Column({ name: 'cedula_hmac', type: 'varchar', length: 64, nullable: true, select: false })
+  cedulaHmac!: string | null;
+
+  @Column({ type: 'text', transformer: personalDataTransformer('nombres') })
   nombres!: string;
 
-  @Column({
-    type: 'varchar',
-    length: 100,
-  })
+  @Column({ type: 'text', transformer: personalDataTransformer('apellidos') })
   apellidos!: string;
 
   @Column({
     name: 'fecha_nacimiento',
-    type: 'date',
+    type: 'text',
+    transformer: personalDataTransformer('fecha_nacimiento'),
   })
   fechaNacimiento!: string;
 
@@ -67,24 +65,33 @@ export class User {
   })
   username!: string;
 
-  @Column({
-    type: 'varchar',
-    length: 150,
-  })
+  @Column({ type: 'text', transformer: personalDataTransformer('email') })
   email!: string;
 
-  @Column({
-    type: 'varchar',
-    length: 10,
-  })
+  @Column({ name: 'email_hmac', type: 'varchar', length: 64, nullable: true, select: false })
+  emailHmac!: string | null;
+
+  @Column({ type: 'text', transformer: personalDataTransformer('telefono') })
   telefono!: string;
+
+  @Column({ name: 'telefono_hmac', type: 'varchar', length: 64, nullable: true, select: false })
+  telefonoHmac!: string | null;
 
   @Column({ type: 'text', nullable: true, select: false })
   avatar!: string | null;
 
   @Exclude()
-  @Column({ name: 'google_sub', type: 'varchar', length: 255, nullable: true, unique: true, select: false })
+  @Column({
+    name: 'google_sub',
+    type: 'text',
+    nullable: true,
+    select: false,
+    transformer: personalDataTransformer('google_sub'),
+  })
   googleSub!: string | null;
+
+  @Column({ name: 'google_sub_hmac', type: 'varchar', length: 64, nullable: true, select: false })
+  googleSubHmac!: string | null;
 
   @Exclude()
   @Column({
@@ -107,6 +114,18 @@ export class User {
     default: 0,
   })
   tokenVersion!: number;
+
+  @Column({ name: 'email_verified_at', type: 'timestamptz', nullable: true })
+  emailVerifiedAt!: Date | null;
+
+  @Column({ name: 'failed_login_attempts', type: 'integer', default: 0 })
+  failedLoginAttempts!: number;
+
+  @Column({ name: 'login_blocked_until', type: 'timestamptz', nullable: true })
+  loginBlockedUntil!: Date | null;
+
+  @Column({ name: 'last_login_failure_at', type: 'timestamptz', nullable: true })
+  lastLoginFailureAt!: Date | null;
 
   @Exclude()
   @Column({ name: 'demo_seed_account', type: 'boolean', default: false })
@@ -138,4 +157,15 @@ export class User {
 
   @OneToMany(() => UserRole, (userRole) => userRole.user)
   userRoles!: Relation<UserRole[]>;
+
+  @BeforeInsert()
+  @BeforeUpdate()
+  syncPersonalDataHmacs() {
+    if (this.cedula !== undefined) this.cedulaHmac = personalDataHmac(this.cedula, 'cedula');
+    if (this.email !== undefined) this.emailHmac = personalDataHmac(this.email, 'email');
+    if (this.telefono !== undefined) this.telefonoHmac = personalDataHmac(this.telefono, 'telefono');
+    if (this.googleSub !== undefined) {
+      this.googleSubHmac = this.googleSub ? personalDataHmac(this.googleSub, 'googleSub') : null;
+    }
+  }
 }

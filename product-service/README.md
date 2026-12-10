@@ -181,6 +181,7 @@ Una vez levantada la aplicación deberían aparecer:
 products
 categories
 product_categories
+audit_log
 ```
 
 Salir:
@@ -247,6 +248,34 @@ También se puede ejecutar manualmente:
 ```bash
 python -m app.db.seed
 ```
+
+## Auditoría de productos
+
+Las operaciones `POST`, `PATCH` y `DELETE` de productos guardan en
+`audit_log` el actor (`actor_user_id` y `actor_username`), la acción, el
+`entity_id`, los snapshots `before_data` y `after_data` en JSONB y la fecha
+`created_at`. Cada cambio y su auditoría se confirman en la misma
+transacción.
+
+Los triggers `trg_audit_log_append_only` y `trg_audit_log_no_truncate`
+impiden `UPDATE`, `DELETE` y `TRUNCATE`. Se instalan de forma idempotente
+al arrancar y quedan en modo `ENABLE ALWAYS`, por lo que también se
+ejecutan con `session_replication_role = replica`, incluso cuando el
+usuario de la aplicación es owner o superuser. La protección cubre
+operaciones DML; un superuser siempre conserva la capacidad de modificar
+el esquema o desactivar triggers mediante DDL.
+
+Para verificar la configuración y el bloqueo de escrituras sin dejar datos
+de prueba:
+
+```bash
+psql -h 127.0.0.1 -p 5433 -U product_user -d product_db \
+  -f app/db/audit_verification.sql
+```
+
+El script revierte su transacción y muestra los últimos registros de
+auditoría. Para probar además el modo réplica como superuser, descomenta
+el `SET LOCAL session_replication_role = replica` dentro del script.
 
 ## 10. Comprobar que funciona
 

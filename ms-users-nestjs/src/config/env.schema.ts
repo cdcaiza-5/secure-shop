@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
 const optionalSecret = z.preprocess(value => value === '' ? undefined : value, z.string().min(1).optional());
+const base64Key = z.string().refine(value => {
+  try {
+    return Buffer.from(value, 'base64').length === 32;
+  } catch {
+    return false;
+  }
+}, 'Debe ser una clave base64 de 32 bytes');
 
 export const envSchema = z.object({
   NODE_ENV: z
@@ -24,6 +31,18 @@ export const envSchema = z.object({
   DB_DATABASE: z.string().min(1),
 
   DB_SSL: z.enum(['true', 'false']).default('false'),
+
+  DB_SSL_CA_FILE: optionalSecret,
+
+  DB_SSL_REJECT_UNAUTHORIZED: z.enum(['true', 'false']).default('true'),
+
+  MTLS_ENABLED: z.enum(['true', 'false']).default('false'),
+
+  TLS_CERT_FILE: optionalSecret,
+
+  TLS_KEY_FILE: optionalSecret,
+
+  TLS_CA_FILE: optionalSecret,
 
   RATE_LIMIT_TTL_MS: z.coerce.number().int().positive().default(60000),
 
@@ -50,12 +69,23 @@ export const envSchema = z.object({
 
   JWT_AUDIENCE: z.string().min(1).default('secure-shop-api'),
 
+  USERS_DATA_ENCRYPTION_KEY: base64Key,
+  USERS_DATA_ENCRYPTION_KEY_ID: z.string().min(1).default('users-v1'),
+  USERS_DATA_HMAC_KEY: base64Key,
+
   GOOGLE_CLIENT_ID: optionalSecret,
   GOOGLE_CLIENT_SECRET: optionalSecret,
   GOOGLE_REDIRECT_URI: z.url().default('http://localhost:3001/api/v1/auth/google/callback'),
   AUTH_FRONTEND_URL: z.url().default('http://localhost:3000'),
   GMAIL_SENDER_EMAIL: z.preprocess(value => value === '' ? undefined : value, z.email().optional()),
   GMAIL_REFRESH_TOKEN: optionalSecret,
+  SMTP_HOST: optionalSecret,
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
+  SMTP_SECURE: z.enum(['true', 'false']).default('false'),
+  SMTP_USER: optionalSecret,
+  SMTP_PASS: optionalSecret,
+  SMTP_FROM: z.preprocess(value => value === '' ? undefined : value, z.email().optional()),
+  ORDER_EMAIL_SERVICE_TOKEN: optionalSecret,
   DEMO_ACCESS_CODE: z.preprocess(value => value === '' ? undefined : value, z.string().regex(/^[0-9]{6}$/).optional()),
   EMAIL_MFA_ENABLED: z.enum(['true', 'false']).default('false'),
 }).superRefine((configuration, context) => {

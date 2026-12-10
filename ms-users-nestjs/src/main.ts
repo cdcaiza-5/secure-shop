@@ -1,5 +1,6 @@
 import {
   ClassSerializerInterceptor,
+  Logger,
   ValidationPipe,
   VersioningType,
 } from '@nestjs/common';
@@ -10,9 +11,34 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions/all-exceptions.filter.js';
+import { MaskingConsoleLogger } from './common/logging/masking-console-logger.js';
+import { readFileSync } from 'node:fs';
+
+function httpsOptions() {
+  if (process.env.MTLS_ENABLED !== 'true') return undefined;
+  const keyFile = process.env.TLS_KEY_FILE;
+  const certFile = process.env.TLS_CERT_FILE;
+  const caFile = process.env.TLS_CA_FILE;
+  if (!keyFile || !certFile || !caFile) {
+    throw new Error('MTLS_ENABLED requiere TLS_KEY_FILE, TLS_CERT_FILE y TLS_CA_FILE');
+  }
+  return {
+    key: readFileSync(keyFile),
+    cert: readFileSync(certFile),
+    ca: readFileSync(caFile),
+    requestCert: true,
+    rejectUnauthorized: true,
+  };
+}
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: true,
+    httpsOptions: httpsOptions(),
+  });
+  app.useLogger(new MaskingConsoleLogger({ json: true }));
+  app.flushLogs();
+  const logger = new Logger('Bootstrap');
   const config = app.get(ConfigService);
   const nodeEnv = config.get<string>('NODE_ENV');
 
@@ -100,11 +126,11 @@ async function bootstrap() {
   app.enableShutdownHooks();
   const port = config.get<number>('PORT') ?? 3001;
   await app.listen(port);
-  console.log(`User Service: http://localhost:${port}/api/v1`);
+  logger.log(`User Service: http://localhost:${port}/api/v1`);
   if (nodeEnv !== 'production') {
-    console.log(`Swagger: http://localhost:${port}/docs`);
-    console.log(`Login: http://localhost:${port}/api/v1/auth/login`);
-    console.log(`Health: http://localhost:${port}/api/v1/health`);
+    logger.log(`Swagger: http://localhost:${port}/docs`);
+    logger.log(`Login: http://localhost:${port}/api/v1/auth/login`);
+    logger.log(`Health: http://localhost:${port}/api/v1/health`);
   }
 }
 

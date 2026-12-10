@@ -14,6 +14,8 @@ import { AuthModule } from './auth/auth.module.js';
 import { JwtAuthGuard } from './auth/guards/jwt-auth/jwt-auth.guard.js';
 import { RolesGuard } from './auth/guards/roles/roles.guard.js';
 import { AppController } from './app.controller.js';
+import { readFileSync } from 'node:fs';
+import { OrderConfirmationsModule } from './order-confirmations/order-confirmations.module.js';
 
 @Module({
   imports: [
@@ -46,9 +48,18 @@ import { AppController } from './app.controller.js';
         logging: ['error'],
         ssl:
           config.get<string>('DB_SSL') === 'true'
-            ? {
-                rejectUnauthorized: true,
-              }
+            ? (() => {
+                const rejectUnauthorized = config.get('DB_SSL_REJECT_UNAUTHORIZED') !== 'false';
+                const caFile = config.get<string>('DB_SSL_CA_FILE');
+                if (rejectUnauthorized && !caFile) {
+                  throw new Error('DB_SSL requiere DB_SSL_CA_FILE o DB_SSL_REJECT_UNAUTHORIZED=false');
+                }
+                return {
+                  rejectUnauthorized,
+                  ca: caFile ? readFileSync(caFile, 'utf8') : undefined,
+                  servername: config.get<string>('DB_HOST'),
+                };
+              })()
             : false,
         extra: {
           max: 10,
@@ -69,6 +80,7 @@ import { AppController } from './app.controller.js';
       ],
     }),
     UsersModule,
+    OrderConfirmationsModule,
     RolesModule,
     ModulosModule,
     MenusModule,

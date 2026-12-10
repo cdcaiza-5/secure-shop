@@ -31,6 +31,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       : HttpStatus.INTERNAL_SERVER_ERROR;
 
     let message: string | string[] = 'Internal server error';
+    const details: Record<string, unknown> = {};
 
     if (isHttpException) {
       const exceptionResponse = exception.getResponse();
@@ -39,20 +40,26 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message = exceptionResponse;
       } else if (
         typeof exceptionResponse === 'object' &&
-        exceptionResponse !== null &&
-        'message' in exceptionResponse
+        exceptionResponse !== null
       ) {
-        message = (
-          exceptionResponse as {
-            message: string | string[];
+        if ('message' in exceptionResponse) {
+          message = (
+            exceptionResponse as {
+              message: string | string[];
+            }
+          ).message;
+        }
+        for (const key of ['code', 'email', 'challengeId', 'emailSent', 'retryAfterSeconds']) {
+          if (key in exceptionResponse) {
+            details[key] = (exceptionResponse as Record<string, unknown>)[key];
           }
-        ).message;
+        }
       }
     }
 
     if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
       this.logger.error(
-        `${request.method} ${request.url}`,
+        `${request.method} ${request.path} requestId=${request.requestId ?? 'sin-id'}`,
         exception instanceof Error ? exception.stack : undefined,
       );
     }
@@ -60,6 +67,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     response.status(status).json({
       statusCode: status,
       message,
+      ...details,
       timestamp: new Date().toISOString(),
       path: request.url,
       requestId: request.requestId,

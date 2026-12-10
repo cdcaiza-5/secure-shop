@@ -16,6 +16,8 @@ import { CreateUserRoleDto } from './dto/create-user-role.dto.js';
 import { UpdateUserRoleDto } from './dto/update-user-role.dto.js';
 import { UserRolesService } from './user-roles.service.js';
 import { Roles } from '../auth/decorators/roles/roles.decorator.js';
+import { CurrentUser } from '../auth/decorators/current-user/current-user.decorator.js';
+import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user/authenticated-user.interface.js';
 
 @Controller('user-roles')
 export class UserRolesController {
@@ -32,8 +34,11 @@ export class UserRolesController {
   create(
     @Body()
     dto: CreateUserRoleDto,
+
+    @CurrentUser()
+    user: AuthenticatedUser,
   ) {
-    return this.userRolesService.create(dto);
+    return this.userRolesService.create(dto, user);
   }
 
   @Get('user/:userId')
@@ -57,8 +62,11 @@ export class UserRolesController {
     @Param('userId', new ParseUUIDPipe({ version: '4' })) userId: string,
     @Param('roleId', new ParseUUIDPipe({ version: '4' })) roleId: string,
     @Body() dto: UpdateUserRoleDto,
+
+    @CurrentUser()
+    user: AuthenticatedUser,
   ) {
-    return this.userRolesService.update(userId, roleId, dto);
+    return this.userRolesService.update(userId, roleId, dto, user);
   }
 
   @Delete(':userId/:roleId')
@@ -80,7 +88,10 @@ export class UserRolesController {
       }),
     )
     roleId: string,
+
+    @CurrentUser()
+    user: AuthenticatedUser,
   ): Promise<void> {
-    await this.userRolesService.remove(userId, roleId);
+    await this.userRolesService.remove(userId, roleId, user);
   }
 }
