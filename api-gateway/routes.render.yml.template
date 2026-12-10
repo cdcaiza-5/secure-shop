@@ -1,0 +1,96 @@
+http:
+  routers:
+    ping:
+      entryPoints: [web]
+      rule: Path(`/ping`)
+      service: ping@internal
+    users:
+      entryPoints: [web]
+      rule: >-
+        Path(`/api/v1/health`) ||
+        PathRegexp(`^/api/v1/(auth|users|roles|modulos|menus|user-roles)(/|$)`)
+      middlewares: [api-general]
+      service: users
+    products:
+      entryPoints: [web]
+      rule: PathRegexp(`^/api/v1/(products|categories|product-categories)(/|$)`)
+      middlewares: [api-general]
+      service: products
+    products-health:
+      entryPoints: [web]
+      rule: Path(`/api/v1/health/products`)
+      middlewares: [api-general, products-health-path]
+      service: products
+    orders-create:
+      entryPoints: [web]
+      rule: Path(`/api/v1/orders`) && Method(`POST`)
+      priority: 200
+      middlewares: [api-general, orders-create-limit]
+      service: orders
+    orders:
+      entryPoints: [web]
+      rule: PathRegexp(`^/api/v1/orders(/|$)`)
+      priority: 100
+      middlewares: [api-general]
+      service: orders
+    orders-health:
+      entryPoints: [web]
+      rule: Path(`/api/v1/health/orders`)
+      middlewares: [api-general, orders-health-path]
+      service: orders
+
+  middlewares:
+    api-general:
+      rateLimit:
+        average: 60
+        period: 1m
+        burst: 30
+        sourceCriterion:
+          requestHeaderName: CF-Connecting-IP
+    orders-create-limit:
+      rateLimit:
+        average: 5
+        period: 1m
+        burst: 3
+        sourceCriterion:
+          requestHeaderName: CF-Connecting-IP
+    products-health-path:
+      replacePath:
+        path: /health
+    orders-health-path:
+      replacePath:
+        path: /health
+
+  services:
+    users:
+      loadBalancer:
+        serversTransport: users-mtls
+        servers:
+          - url: https://@@USERS_HOSTPORT@@
+    products:
+      loadBalancer:
+        serversTransport: products-mtls
+        servers:
+          - url: https://@@PRODUCTS_HOSTPORT@@
+    orders:
+      loadBalancer:
+        serversTransport: orders-mtls
+        servers:
+          - url: https://@@ORDERS_HOSTPORT@@
+
+  serversTransports:
+    users-mtls:
+      rootCAs: [/etc/secrets/internal-ca.crt]
+      certificates:
+        - certFile: /etc/secrets/gateway-client.crt
+          keyFile: /etc/secrets/gateway-client.key
+    products-mtls:
+      rootCAs: [/etc/secrets/internal-ca.crt]
+      certificates:
+        - certFile: /etc/secrets/gateway-client.crt
+          keyFile: /etc/secrets/gateway-client.key
+    orders-mtls:
+      rootCAs: [/etc/secrets/internal-ca.crt]
+      certificates:
+        - certFile: /etc/secrets/gateway-client.crt
+          keyFile: /etc/secrets/gateway-client.key

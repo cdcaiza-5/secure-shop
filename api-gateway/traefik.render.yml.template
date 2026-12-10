@@ -1,0 +1,34 @@
+entryPoints:
+  web:
+    address: ":@@PORT@@"
+    forwardedHeaders:
+      insecure: false
+  ping:
+    address: ":8081"
+
+providers:
+  file:
+    filename: /tmp/routes.render.yml
+    watch: false
+
+log:
+  level: INFO
+  format: json
+
+accessLog:
+  format: json
+  fields:
+    names:
+      RequestLine: drop
+      RequestPath: drop
+      RequestURI: drop
+    headers:
+      defaultMode: drop
+      names:
+        User-Agent: keep
+        X-Request-Id: keep
+    queryParameters:
+      defaultMode: drop
+
+ping:
+  entryPoint: ping

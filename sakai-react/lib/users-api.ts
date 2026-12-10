@@ -1,4 +1,7 @@
-export const usersApiUrl = (process.env.NEXT_PUBLIC_USERS_API_URL || 'http://localhost:3001/api/v1').replace(/\/$/, '');
+const configuredUsersApiUrl = (process.env.NEXT_PUBLIC_USERS_API_URL || 'http://localhost:3001/api/v1').replace(/\/+$/, '');
+export const usersApiUrl = configuredUsersApiUrl.endsWith('/api/v1')
+    ? configuredUsersApiUrl
+    : `${configuredUsersApiUrl}/api/v1`;
 const sessionKey = 'secureshop.session';
 
 export type Session = { accessToken: string; user: { username: string; roles: string[] } };

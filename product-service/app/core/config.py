@@ -64,6 +64,12 @@ class Settings(BaseSettings):
         cls._validate_integrity_key(value.get_secret_value())
         return value
 
+    @field_validator("USER_SERVICE_URL")
+    @classmethod
+    def normalize_user_service_url(cls, value: str) -> str:
+        # Render fromService supplies host:port; keep local full URLs unchanged.
+        return value if "://" in value else f"https://{value}"
+
     @field_validator("PRODUCT_INTEGRITY_PREVIOUS_KEYS")
     @classmethod
     def validate_previous_integrity_keys(cls, value: dict[str, str]) -> dict[str, str]:

@@ -20,7 +20,7 @@ final class ServiceClients {
         factory.setConnectTimeout(Duration.ofSeconds(2));
         factory.setReadTimeout(Duration.ofSeconds(5));
         return RestClient.builder()
-                .baseUrl(baseUrl.replaceAll("/+$", ""))
+                .baseUrl(normalizeBaseUrl(baseUrl))
                 .requestFactory(factory)
                 .build();
     }
@@ -33,9 +33,14 @@ final class ServiceClients {
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
         factory.setReadTimeout(Duration.ofSeconds(5));
         return RestClient.builder()
-                .baseUrl(baseUrl.replaceAll("/+$", ""))
+                .baseUrl(normalizeBaseUrl(baseUrl))
                 .requestFactory(factory)
                 .build();
+    }
+
+    private static String normalizeBaseUrl(String baseUrl) {
+        String normalized = baseUrl.trim().replaceAll("/+$", "");
+        return normalized.contains("://") ? normalized : "https://" + normalized;
     }
 
     static String bearer(String token) {
